@@ -1,0 +1,17 @@
+# Notas para quem mexer neste repositório
+
+- App em português (pt-BR): textos, nomes de variáveis, rotas e tabelas em português.
+- Sem dependências npm em produção: Worker em JS puro (`src/index.js`), front-end em JS clássico sem build (`public/js`).
+  Os três scripts do front compartilham o escopo global (`$`, `esc`, `S`, `LC`, `API`).
+- Banco: Cloudflare D1 `mvmf` (id em `wrangler.jsonc`). Plano gratuito: até 50 consultas por requisição e
+  100 parâmetros por consulta — para gravar listas use `json_each(?)` com um JSON, como em `adminSalvarJogo`.
+- Mudanças no banco = nova migração em `migrations/` + `npx wrangler d1 migrations apply mvmf --remote`.
+- Regras de negócio que o grupo definiu:
+  - Jogos de linha e jogos no gol são contados separadamente; rankings de jogadores usam só jogos na linha.
+  - Mínimo de presença (config `min_presenca`, padrão 30%) vale para todos os rankings; quem não atinge vai para o fim em cinza.
+  - Gol contra sempre tem autor (linha do jogador que fez). Placar = gols do time + gols contra do adversário.
+  - Votação: notas de 1 a 5, só fixos que jogaram votam, ninguém vota em si, voto anônimo, descarte de extremos configurável.
+  - Convidados recebem votos e acumulam histórico, mas não votam.
+  - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária).
+  - Sorteio: 3 potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos".
+- Antes de enviar: `npm test` e testar a tela com `npm run local`.

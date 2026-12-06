@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Menos Velozes Mais Furiosos</title>
+<meta name="description" content="Estatísticas, sorteio e votação dos jogos de sábado — Azul x Verde">
+<meta name="theme-color" content="#1d2026">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MVMF">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icone-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap brand">
+    <img id="escudo" src="/escudo.png" alt="Escudo Menos Velozes Mais Furiosos">
+    <div class="tit">
+      <h1 id="titulo">Menos Velozes Mais Furiosos</h1>
+      <div class="sub" id="atualizado">Carregando dados…</div>
+    </div>
+    <div id="conta" class="conta"></div>
+  </div>
+</header>
+
+<div class="wrap"><div class="kpis" id="kpis"></div></div>
+
+<nav class="tabs"><div class="wrap" id="tabs">
+  <button data-t="classif" class="on">🏆 Classificação</button>
+  <button data-t="goleiros">🧤 Goleiros</button>
+  <button data-t="completo">📋 Ranking completo</button>
+  <button data-t="destaques">📊 Destaques</button>
+  <button data-t="jogos">🗓️ Jogos</button>
+  <button data-t="admin" id="tab-admin" hidden>⚙️ Administração</button>
+</div></nav>
+
+<main class="wrap">
+  <div id="loading">Carregando…</div>
+  <div id="err" class="warn"></div>
+  <div id="avisos"></div>
+
+  <section class="tab on" id="t-classif">
+    <h2>Classificação geral</h2>
+    <p class="note" id="nota-classif"></p>
+    <div class="grid3" id="classif"></div>
+  </section>
+
+  <section class="tab" id="t-goleiros">
+    <h2>Ranking de goleiros</h2>
+    <p class="note" id="nota-gol"></p>
+    <div class="grid3" id="goleiros"></div>
+  </section>
+
+  <section class="tab" id="t-completo">
+    <h2>Ranking completo</h2>
+    <div class="card">
+      <div class="controls">
+        <label>Buscar jogador<input id="f-busca" type="search" placeholder="Nome…"></label>
+        <label>Ordenar por<select id="f-ord">
+          <option value="pts">Pontos</option><option value="aprov">Aproveitamento</option><option value="pres">Presença</option>
+          <option value="j">Jogos</option><option value="gols">Gols</option><option value="gpj">Média de gols</option>
+          <option value="v">Vitórias</option><option value="e">Empates</option><option value="d">Derrotas</option><option value="nome">Jogador</option>
+        </select></label>
+        <label>Ordem<select id="f-dir"><option value="desc">Maior → menor</option><option value="asc">Menor → maior</option></select></label>
+        <label>Tipo<select id="f-tipo"><option value="">Todos</option><option value="Fixo">Fixos</option><option value="Convidado">Convidados</option></select></label>
+        <label>Presença mínima: <span id="f-pres-v">0%</span><input id="f-pres" type="range" min="0" max="100" step="5" value="0"></label>
+        <button class="btn" id="f-limpar">Limpar filtros</button>
+      </div>
+      <div class="tbl"><table id="tbl-completo"></table></div>
+      <p class="note" style="margin-top:10px">Considera só os jogos na linha. Clique no nome para ver o histórico do jogador.</p>
+    </div>
+  </section>
+
+  <section class="tab" id="t-destaques">
+    <h2>Destaques</h2>
+    <div class="grid3" id="top5"></div>
+    <div class="grid2" style="margin-top:16px" id="graficos"></div>
+  </section>
+
+  <section class="tab" id="t-jogos">
+    <h2>Jogos</h2>
+    <p class="note">Toque em um jogo para ver as escalações e os gols.</p>
+    <div class="games" id="lista-jogos"></div>
+  </section>
+
+  <section class="tab" id="t-entrar"><div id="entrar" class="card entrar"></div></section>
+  <section class="tab" id="t-admin"><div id="admin"></div></section>
+</main>
+
+<dialog id="dlg"><div class="dlg-h"><h3 id="dlg-t"></h3><button onclick="dlg.close()" aria-label="Fechar">×</button></div><div class="dlg-b" id="dlg-b"></div></dialog>
+
+<footer>Menos Velozes Mais Furiosos · Pontuação: vitória 3, empate 1, derrota 0.</footer>
+
+<script src="/js/estatisticas.js"></script>
+<script src="/js/lancar.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

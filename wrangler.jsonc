@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mvmf",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mvmf",
+      "database_id": "9fe35433-2fb2-46b7-88f0-f7f81f7e9669",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Celulares de administrador (DDD + número, separados por vírgula). Ex.: "51999998888"
+    "ADMIN_CELULARES": ""
+  },
+  // Segredo usado no PIN: configure em Settings > Variables and Secrets como SEGREDO (tipo Secret)
+  "observability": { "enabled": true }
+}

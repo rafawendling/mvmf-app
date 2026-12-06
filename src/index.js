@@ -1,0 +1,407 @@
+/**
+ * MVMF — Worker da Cloudflare (API + arquivos do app)
+ *
+ * Rotas públicas:   GET  /api/publico/dados
+ * Login:            POST /api/auth/{celular|vincular|criar-pin|entrar|sair},  GET /api/eu
+ * Administrador:    /api/admin/...  (exige papel = admin)
+ */
+
+const DIAS_SESSAO = 180;
+const MAX_TENTATIVAS = 5;
+const MINUTOS_TRAVA = 15;
+const POSICOES = ["Goleiro", "Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
+const COOKIE = "mvmf_sessao";
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    try {
+      return await rotear(req, env, url);
+    } catch (e) {
+      if (e instanceof ErroHttp) return json({ erro: e.message }, e.status);
+      console.error(e);
+      return json({ erro: "Erro interno. Tente de novo." }, 500);
+    }
+  },
+};
+
+/* ------------------------------------------------------------------ utilidades */
+class ErroHttp extends Error {
+  constructor(status, msg) { super(msg); this.status = status; }
+}
+const falha = (status, msg) => { throw new ErroHttp(status, msg); };
+const json = (dados, status = 200, headers = {}) =>
+  new Response(JSON.stringify(dados), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const agora = () => new Date().toISOString();
+const emMinutos = m => new Date(Date.now() + m * 60000).toISOString();
+
+async function corpo(req) {
+  try { return await req.json(); } catch { falha(400, "Dados inválidos."); }
+}
+export function normalizarCelular(v) {
+  let d = String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  return d.length === 10 || d.length === 11 ? d : null;
+}
+async function sha256(texto) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function aleatorio(bytes = 32) {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const hashPin = (pin, sal, env) => sha256(`${sal}:${pin}:${env.SEGREDO || "mvmf"}`);
+const ehAdminCelular = (cel, env) =>
+  String(env.ADMIN_CELULARES || "").split(",").map(normalizarCelular).filter(Boolean).includes(cel);
+const lerCookie = (req, nome) =>
+  (req.headers.get("cookie") || "").split(";").map(s => s.trim()).find(s => s.startsWith(nome + "="))?.slice(nome.length + 1);
+
+async function logar(env, jogadorId, evento) {
+  await env.DB.prepare("INSERT INTO log_acessos (jogador_id, evento, quando) VALUES (?, ?, ?)").bind(jogadorId, evento, agora()).run();
+}
+
+/* ------------------------------------------------------------------ sessão */
+async function usuarioDaSessao(req, env) {
+  const token = lerCookie(req, COOKIE);
+  if (!token) return null;
+  const u = await env.DB.prepare(
+    `SELECT j.id, j.nome, j.tipo, a.papel, a.status FROM sessoes s
+       JOIN jogadores j ON j.id = s.jogador_id JOIN acessos a ON a.jogador_id = j.id
+      WHERE s.token_hash = ? AND s.expira_em > ?`
+  ).bind(await sha256(token), agora()).first();
+  return u && u.status === "aprovado" ? u : null;
+}
+async function criarSessao(env, jogadorId) {
+  const token = aleatorio();
+  const expira = new Date(Date.now() + DIAS_SESSAO * 86400000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessoes WHERE expira_em <= ?").bind(agora()),
+    env.DB.prepare("INSERT INTO sessoes (token_hash, jogador_id, criado_em, expira_em) VALUES (?, ?, ?, ?)").bind(await sha256(token), jogadorId, agora(), expira),
+    env.DB.prepare("UPDATE acessos SET ultimo_acesso = ?, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?").bind(agora(), jogadorId),
+  ]);
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${DIAS_SESSAO * 86400}`;
+}
+async function exigirAdmin(req, env) {
+  const u = await usuarioDaSessao(req, env);
+  if (!u) falha(401, "Entre no app para continuar.");
+  if (u.papel !== "admin") falha(403, "Somente o administrador pode fazer isso.");
+  return u;
+}
+
+/* ------------------------------------------------------------------ roteador */
+async function rotear(req, env, url) {
+  const m = req.method, p = url.pathname;
+  const seg = p.split("/").filter(Boolean); // ["api", ...]
+
+  if (m === "GET" && p === "/api/publico/dados") return dadosPublicos(env);
+  if (m === "GET" && p === "/api/eu") {
+    const u = await usuarioDaSessao(req, env);
+    return json(u ? { id: u.id, nome: u.nome, tipo: u.tipo, papel: u.papel } : { id: null });
+  }
+  if (seg[1] === "auth" && m === "POST") {
+    const acao = seg[2];
+    if (acao === "celular") return authCelular(req, env);
+    if (acao === "vincular") return authVincular(req, env);
+    if (acao === "criar-pin") return authCriarPin(req, env);
+    if (acao === "entrar") return authEntrar(req, env);
+    if (acao === "sair") return authSair(req, env);
+  }
+  if (seg[1] === "admin") {
+    const adm = await exigirAdmin(req, env);
+    const rec = seg[2], id = seg[3], acao = seg[4];
+    if (rec === "acessos" && m === "GET" && !id) return adminListarAcessos(env);
+    if (rec === "acessos" && m === "POST" && id && acao) return adminAcaoAcesso(env, adm, +id, acao);
+    if (rec === "jogadores" && m === "GET" && !id) return adminListarJogadores(env);
+    if (rec === "jogadores" && m === "POST" && !id) return adminSalvarJogador(env, null, await corpo(req));
+    if (rec === "jogadores" && m === "PUT" && id) return adminSalvarJogador(env, +id, await corpo(req));
+    if (rec === "jogos" && m === "GET" && id) return adminLerJogo(env, id);
+    if (rec === "jogos" && m === "PUT" && id) return adminSalvarJogo(env, id, await corpo(req));
+    if (rec === "jogos" && m === "DELETE" && id) return adminExcluirJogo(env, id);
+    if (rec === "config" && m === "GET") return adminLerConfig(env);
+    if (rec === "config" && m === "PUT") return adminSalvarConfig(env, await corpo(req));
+    if (rec === "regras" && m === "GET") return adminListarRegras(env);
+    if (rec === "regras" && m === "POST") return adminCriarRegra(env, await corpo(req));
+    if (rec === "regras" && m === "DELETE" && id) return adminExcluirRegra(env, +id);
+    if (rec === "log" && m === "GET") return adminLog(env);
+  }
+  falha(404, "Rota não encontrada.");
+}
+
+/* ------------------------------------------------------------------ dados públicos */
+async function dadosPublicos(env) {
+  const [jog, jogos, part, cfg] = await env.DB.batch([
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, foto, ativo FROM jogadores ORDER BY nome"),
+    env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
+    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
+    env.DB.prepare("SELECT valor FROM config WHERE chave = 'min_presenca'"),
+  ]);
+  return json({
+    jogadores: jog.results, jogos: jogos.results, participacoes: part.results,
+    config: { min_presenca: Number(cfg.results[0]?.valor ?? 0.3) },
+  });
+}
+
+/* ------------------------------------------------------------------ login */
+async function buscarPorCelular(env, cel) {
+  return env.DB.prepare(
+    `SELECT j.id, j.nome, j.ativo, a.status, a.papel, a.pin_hash, a.pin_sal, a.tentativas, a.travado_ate
+       FROM jogadores j LEFT JOIN acessos a ON a.jogador_id = j.id WHERE j.celular = ?`
+  ).bind(cel).first();
+}
+
+async function authCelular(req, env) {
+  const cel = normalizarCelular((await corpo(req)).celular);
+  if (!cel) falha(400, "Digite o celular com DDD, ex.: 51 99999-8888.");
+  const j = await buscarPorCelular(env, cel);
+  if (!j) {
+    if (ehAdminCelular(cel, env)) {
+      const livres = await env.DB.prepare("SELECT id, nome FROM jogadores WHERE celular IS NULL AND ativo = 1 ORDER BY nome").all();
+      return json({ etapa: "vincular", jogadores: livres.results });
+    }
+    falha(404, "Celular não cadastrado. Fale com o administrador do grupo.");
+  }
+  if (!j.ativo) falha(403, "Cadastro inativo. Fale com o administrador.");
+  if (j.status === "bloqueado") falha(403, "Acesso bloqueado. Fale com o administrador.");
+  if (!j.pin_hash) return json({ etapa: "criar_pin", nome: j.nome });
+  if (j.status === "pendente") return json({ etapa: "aguardando", nome: j.nome });
+  return json({ etapa: "pin", nome: j.nome });
+}
+
+async function authVincular(req, env) {
+  const b = await corpo(req);
+  const cel = normalizarCelular(b.celular);
+  if (!cel || !ehAdminCelular(cel, env)) falha(403, "Este celular não é de administrador.");
+  if (await buscarPorCelular(env, cel)) falha(409, "Este celular já está vinculado.");
+  const r = await env.DB.prepare("UPDATE jogadores SET celular = ? WHERE id = ? AND celular IS NULL").bind(cel, +b.jogador_id).run();
+  if (!r.meta.changes) falha(409, "Esse jogador já tem celular cadastrado.");
+  const j = await env.DB.prepare("SELECT nome FROM jogadores WHERE id = ?").bind(+b.jogador_id).first();
+  return json({ etapa: "criar_pin", nome: j.nome });
+}
+
+async function authCriarPin(req, env) {
+  const b = await corpo(req);
+  const cel = normalizarCelular(b.celular);
+  const pin = String(b.pin ?? "");
+  if (!/^\d{4}$/.test(pin)) falha(400, "O PIN deve ter 4 números.");
+  const j = cel && await buscarPorCelular(env, cel);
+  if (!j) falha(404, "Celular não cadastrado.");
+  if (j.pin_hash) falha(409, "Este acesso já tem PIN. Use Entrar, ou peça ao administrador para resetar.");
+  if (j.status === "bloqueado") falha(403, "Acesso bloqueado. Fale com o administrador.");
+  const admin = ehAdminCelular(cel, env);
+  const sal = aleatorio(16);
+  const status = admin ? "aprovado" : "pendente";
+  await env.DB.prepare(
+    `INSERT INTO acessos (jogador_id, pin_hash, pin_sal, status, papel, solicitado_em, aprovado_em)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+     ON CONFLICT(jogador_id) DO UPDATE SET pin_hash = ?2, pin_sal = ?3, status = ?4,
+       papel = CASE WHEN ?5 = 'admin' THEN 'admin' ELSE acessos.papel END,
+       solicitado_em = ?6, aprovado_em = COALESCE(?7, acessos.aprovado_em), tentativas = 0, travado_ate = NULL`
+  ).bind(j.id, await hashPin(pin, sal, env), sal, status, admin ? "admin" : "jogador", agora(), admin ? agora() : null).run();
+  await logar(env, j.id, "pin_criado");
+  if (!admin && j.status !== "aprovado") return json({ etapa: "aguardando", nome: j.nome });
+  // já aprovado antes (PIN resetado) ou administrador: entra direto
+  if (!admin) await env.DB.prepare("UPDATE acessos SET status = 'aprovado' WHERE jogador_id = ?").bind(j.id).run();
+  return json({ etapa: "ok", nome: j.nome }, 200, { "set-cookie": await criarSessao(env, j.id) });
+}
+
+async function authEntrar(req, env) {
+  const b = await corpo(req);
+  const cel = normalizarCelular(b.celular);
+  const j = cel && await buscarPorCelular(env, cel);
+  if (!j || !j.pin_hash) falha(404, "Celular não cadastrado ou sem PIN.");
+  if (j.status === "bloqueado") falha(403, "Acesso bloqueado. Fale com o administrador.");
+  if (j.travado_ate && j.travado_ate > agora()) falha(429, "Muitas tentativas erradas. Tente de novo em alguns minutos.");
+  if (await hashPin(String(b.pin ?? ""), j.pin_sal, env) !== j.pin_hash) {
+    const t = (j.tentativas || 0) + 1;
+    await env.DB.prepare("UPDATE acessos SET tentativas = ?, travado_ate = ? WHERE jogador_id = ?")
+      .bind(t >= MAX_TENTATIVAS ? 0 : t, t >= MAX_TENTATIVAS ? emMinutos(MINUTOS_TRAVA) : null, j.id).run();
+    await logar(env, j.id, "pin_errado");
+    falha(401, t >= MAX_TENTATIVAS ? `PIN errado. Acesso travado por ${MINUTOS_TRAVA} minutos.` : `PIN errado. Restam ${MAX_TENTATIVAS - t} tentativas.`);
+  }
+  if (j.status === "pendente") return json({ etapa: "aguardando", nome: j.nome });
+  await logar(env, j.id, "entrou");
+  return json({ etapa: "ok", nome: j.nome }, 200, { "set-cookie": await criarSessao(env, j.id) });
+}
+
+async function authSair(req, env) {
+  const token = lerCookie(req, COOKIE);
+  if (token) await env.DB.prepare("DELETE FROM sessoes WHERE token_hash = ?").bind(await sha256(token)).run();
+  return json({ ok: true }, 200, { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+}
+
+/* ------------------------------------------------------------------ admin: acessos */
+async function adminListarAcessos(env) {
+  const r = await env.DB.prepare(
+    `SELECT j.id, j.nome, j.tipo, j.celular, a.status, a.papel, a.solicitado_em, a.aprovado_em, a.ultimo_acesso,
+            CASE WHEN a.pin_hash IS NULL THEN 0 ELSE 1 END AS tem_pin
+       FROM jogadores j LEFT JOIN acessos a ON a.jogador_id = j.id
+      WHERE j.ativo = 1 ORDER BY CASE a.status WHEN 'pendente' THEN 0 ELSE 1 END, j.nome`
+  ).all();
+  return json({ acessos: r.results });
+}
+
+async function adminAcaoAcesso(env, adm, id, acao) {
+  const sql = {
+    aprovar: "UPDATE acessos SET status = 'aprovado', aprovado_em = ?2 WHERE jogador_id = ?1",
+    bloquear: "UPDATE acessos SET status = 'bloqueado' WHERE jogador_id = ?1",
+    desbloquear: "UPDATE acessos SET status = 'aprovado', tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
+    resetar: "UPDATE acessos SET pin_hash = NULL, pin_sal = NULL, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
+    "tornar-admin": "UPDATE acessos SET papel = 'admin' WHERE jogador_id = ?1",
+    "tornar-jogador": "UPDATE acessos SET papel = 'jogador' WHERE jogador_id = ?1",
+  }[acao];
+  if (!sql) falha(404, "Ação desconhecida.");
+  if (id === adm.id && ["bloquear", "tornar-jogador"].includes(acao)) falha(400, "Você não pode fazer isso com o seu próprio acesso.");
+  const stmts = [acao === "aprovar" ? env.DB.prepare(sql).bind(id, agora()) : env.DB.prepare(sql).bind(id)];
+  if (["bloquear", "resetar"].includes(acao)) stmts.push(env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id));
+  await env.DB.batch(stmts);
+  await logar(env, id, acao);
+  return json({ ok: true });
+}
+
+async function adminLog(env) {
+  const r = await env.DB.prepare(
+    "SELECT l.quando, l.evento, j.nome FROM log_acessos l LEFT JOIN jogadores j ON j.id = l.jogador_id ORDER BY l.id DESC LIMIT 300"
+  ).all();
+  return json({ log: r.results });
+}
+
+/* ------------------------------------------------------------------ admin: jogadores */
+async function adminListarJogadores(env) {
+  const r = await env.DB.prepare(
+    `SELECT j.*, a.status AS acesso, (SELECT COUNT(*) FROM participacoes p WHERE p.jogador_id = j.id) AS jogos
+       FROM jogadores j LEFT JOIN acessos a ON a.jogador_id = j.id ORDER BY j.nome`
+  ).all();
+  return json({ jogadores: r.results });
+}
+
+async function adminSalvarJogador(env, id, b) {
+  const nome = String(b.nome ?? "").trim().replace(/\s+/g, " ");
+  if (!nome) falha(400, "Informe o nome.");
+  const tipo = b.tipo === "Convidado" ? "Convidado" : "Fixo";
+  let celular = null;
+  if (b.celular) { celular = normalizarCelular(b.celular); if (!celular) falha(400, "Celular inválido. Use DDD + número."); }
+  const pos = v => (v ? (POSICOES.includes(v) ? v : falha(400, `Posição inválida: ${v}`)) : null);
+  const vals = [nome, tipo, celular, pos(b.pos_principal), pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1,
+    b.nota_ajuste === "" || b.nota_ajuste == null ? null : Number(b.nota_ajuste)];
+  try {
+    if (id) {
+      await env.DB.prepare(
+        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, nota_ajuste=? WHERE id=?"
+      ).bind(...vals, id).run();
+    } else {
+      const r = await env.DB.prepare(
+        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, nota_ajuste) VALUES (?,?,?,?,?,?,?)"
+      ).bind(...vals).run();
+      id = r.meta.last_row_id;
+    }
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e.message))) falha(409, /celular/i.test(String(e.message)) ? "Esse celular já está em outro jogador." : "Já existe um jogador com esse nome.");
+    throw e;
+  }
+  return json({ ok: true, id });
+}
+
+/* ------------------------------------------------------------------ admin: jogos */
+const dataValida = d => /^\d{4}-\d{2}-\d{2}$/.test(d) || falha(400, "Data inválida.");
+
+async function adminLerJogo(env, data) {
+  dataValida(data);
+  const jogo = await env.DB.prepare("SELECT id, data, status, obs FROM jogos WHERE data = ?").bind(data).first();
+  if (!jogo) return json({ jogo: null });
+  const p = await env.DB.prepare(
+    `SELECT j.nome, p.time, p.goleiro, p.camisa, p.gols, p.gols_contra, p.advertencia FROM participacoes p
+       JOIN jogadores j ON j.id = p.jogador_id WHERE p.jogo_id = ? ORDER BY p.ordem`
+  ).bind(jogo.id).all();
+  const conv = x => ({ nome: x.nome, goleiro: !!x.goleiro, camisa: x.camisa ?? "", gols: x.gols, gc: x.gols_contra, adv: !!x.advertencia });
+  return json({ jogo: { ...jogo, azul: p.results.filter(x => x.time === "Azul").map(conv), verde: p.results.filter(x => x.time === "Verde").map(conv) } });
+}
+
+async function adminSalvarJogo(env, data, b) {
+  dataValida(data);
+  const status = b.status === "escalado" ? "escalado" : "finalizado";
+  const novos = (b.novos || []).map(n => ({ nome: String(n.nome || "").trim().replace(/\s+/g, " "), tipo: n.tipo === "Fixo" ? "Fixo" : "Convidado" })).filter(n => n.nome);
+  const vistos = new Set();
+  const parts = [];
+  for (const [chave, time] of [["azul", "Azul"], ["verde", "Verde"]]) {
+    const lista = [...(b[chave] || [])].sort((x, y) => (y.goleiro ? 1 : 0) - (x.goleiro ? 1 : 0));
+    for (const x of lista) {
+      const nome = String(x.nome || "").trim();
+      if (!nome) continue;
+      if (vistos.has(nome.toLowerCase())) falha(400, `${nome} está escalado duas vezes.`);
+      vistos.add(nome.toLowerCase());
+      const int = v => Math.max(0, Math.min(99, parseInt(v, 10) || 0));
+      parts.push({ nome, time, goleiro: x.goleiro ? 1 : 0, camisa: x.camisa === "" || x.camisa == null ? null : int(x.camisa),
+        gols: int(x.gols), gc: int(x.gc), adv: x.adv ? 1 : 0, ordem: parts.length + 1 });
+    }
+  }
+  if (!parts.some(x => x.time === "Azul") || !parts.some(x => x.time === "Verde")) falha(400, "Os dois times precisam ter jogadores.");
+
+  // todos os nomes precisam existir (ou estar entre os novos)
+  const existentes = await env.DB.prepare("SELECT nome FROM jogadores").all();
+  const conhecidos = new Set([...existentes.results.map(r => r.nome.toLowerCase()), ...novos.map(n => n.nome.toLowerCase())]);
+  const desconhecido = parts.find(x => !conhecidos.has(x.nome.toLowerCase()));
+  if (desconhecido) falha(400, `${desconhecido.nome} não está cadastrado.`);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO jogadores (nome, tipo)
+       SELECT json_extract(value, '$.nome'), json_extract(value, '$.tipo') FROM json_each(?)`
+    ).bind(JSON.stringify(novos)),
+    env.DB.prepare(
+      `INSERT INTO jogos (data, status, obs) VALUES (?1, ?2, ?3)
+       ON CONFLICT(data) DO UPDATE SET status = ?2, obs = ?3, atualizado_em = datetime('now')`
+    ).bind(data, status, b.obs ? String(b.obs).slice(0, 300) : null),
+    env.DB.prepare("DELETE FROM participacoes WHERE jogo_id = (SELECT id FROM jogos WHERE data = ?)").bind(data),
+    env.DB.prepare(
+      `INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, camisa, gols, gols_contra, advertencia, ordem)
+       SELECT (SELECT id FROM jogos WHERE data = ?1),
+              (SELECT id FROM jogadores WHERE nome = json_extract(value, '$.nome') COLLATE NOCASE),
+              json_extract(value, '$.time'), json_extract(value, '$.goleiro'), json_extract(value, '$.camisa'),
+              json_extract(value, '$.gols'), json_extract(value, '$.gc'), json_extract(value, '$.adv'), json_extract(value, '$.ordem')
+         FROM json_each(?2)`
+    ).bind(data, JSON.stringify(parts)),
+  ]);
+  const placar = t => parts.filter(x => x.time === t).reduce((s, x) => s + x.gols, 0) + parts.filter(x => x.time !== t).reduce((s, x) => s + x.gc, 0);
+  return json({ ok: true, status, jogadores: parts.length, azul: placar("Azul"), verde: placar("Verde") });
+}
+
+async function adminExcluirJogo(env, data) {
+  dataValida(data);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM participacoes WHERE jogo_id = (SELECT id FROM jogos WHERE data = ?)").bind(data),
+    env.DB.prepare("DELETE FROM jogos WHERE data = ?").bind(data),
+  ]);
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ admin: config e regras */
+async function adminLerConfig(env) {
+  const r = await env.DB.prepare("SELECT chave, valor, descricao FROM config ORDER BY chave").all();
+  return json({ config: r.results });
+}
+async function adminSalvarConfig(env, b) {
+  const itens = Object.entries(b || {}).filter(([, v]) => v !== "" && v != null && !isNaN(Number(v)));
+  if (!itens.length) falha(400, "Nada para salvar.");
+  await env.DB.batch(itens.map(([k, v]) => env.DB.prepare("UPDATE config SET valor = ? WHERE chave = ?").bind(String(Number(v)), k)));
+  return json({ ok: true });
+}
+async function adminListarRegras(env) {
+  const r = await env.DB.prepare(
+    `SELECT r.id, r.regra, r.obs, a.nome AS jogador1, b.nome AS jogador2 FROM regras_sorteio r
+       JOIN jogadores a ON a.id = r.jogador1_id JOIN jogadores b ON b.id = r.jogador2_id ORDER BY a.nome`
+  ).all();
+  return json({ regras: r.results });
+}
+async function adminCriarRegra(env, b) {
+  const regra = b.regra === "sempre_juntos" ? "sempre_juntos" : "nunca_juntos";
+  if (!b.jogador1_id || !b.jogador2_id || +b.jogador1_id === +b.jogador2_id) falha(400, "Escolha dois jogadores diferentes.");
+  await env.DB.prepare("INSERT INTO regras_sorteio (jogador1_id, jogador2_id, regra, obs) VALUES (?, ?, ?, ?)")
+    .bind(+b.jogador1_id, +b.jogador2_id, regra, b.obs || null).run();
+  return json({ ok: true });
+}
+async function adminExcluirRegra(env, id) {
+  await env.DB.prepare("DELETE FROM regras_sorteio WHERE id = ?").bind(id).run();
+  return json({ ok: true });
+}

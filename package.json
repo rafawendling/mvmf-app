@@ -1,0 +1,11 @@
+{
+  "name": "mvmf-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "local": "node test/servidor-local.mjs",
+    "seed": "python3 scripts/gerar_seed.py",
+    "deploy": "wrangler deploy"
+  }
+}
