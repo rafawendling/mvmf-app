@@ -12,6 +12,7 @@
   - Gol contra sempre tem autor (linha do jogador que fez). Placar = gols do time + gols contra do adversário.
   - Votação: notas de 1 a 5, só fixos que jogaram votam, ninguém vota em si, voto anônimo, descarte de extremos configurável.
   - Convidados recebem votos e acumulam histórico, mas não votam.
-  - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária).
+  - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária), podem mudar.
+  - `joga_no_gol`: jogador de linha que às vezes vai para o gol (ex.: Gabriel). O goleiro de cada jogo é definido no dia.
   - Sorteio: 3 potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos".
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

@@ -161,6 +161,7 @@ async function admJogadores(c, editar) {
         <label class="campo"><span>Celular com DDD</span><input id="fj-cel" type="tel" value="${esc(formatarCel(j?.celular))}" placeholder="51 99999-8888"></label>
         <label class="campo"><span>Posição principal</span><select id="fj-p1">${opt(j?.pos_principal, POSICOES)}</select></label>
         <label class="campo"><span>Posição secundária</span><select id="fj-p2">${opt(j?.pos_secundaria, POSICOES)}</select></label>
+        <label class="campo"><span>Também joga no gol?</span><select id="fj-gol"><option value="0">Não</option><option value="1" ${j?.joga_no_gol ? "selected" : ""}>Sim</option></select></label>
         <label class="campo"><span>Situação</span><select id="fj-ativo"><option value="1">Ativo</option><option value="0" ${j && !j.ativo ? "selected" : ""}>Inativo</option></select></label>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px">
@@ -171,13 +172,13 @@ async function admJogadores(c, editar) {
     <div class="card" style="margin-top:14px"><div class="tbl"><table class="lista-adm">
       <thead><tr><th>Jogador</th><th>Tipo</th><th>Celular</th><th>Posições</th><th>Jogos</th><th></th></tr></thead><tbody>
       ${jogadores.map(x => `<tr style="${x.ativo ? "" : "opacity:.5"}"><td><b class="${x.tipo === "Convidado" ? "conv" : ""}">${esc(x.nome)}</b></td><td>${x.tipo}</td>
-        <td>${formatarCel(x.celular) || '<span class="note">—</span>'}</td><td>${[x.pos_principal, x.pos_secundaria].filter(Boolean).join(" / ") || '<span class="note">—</span>'}</td>
+        <td>${formatarCel(x.celular) || '<span class="note">—</span>'}</td><td>${[x.pos_principal, x.pos_secundaria].filter(Boolean).join(" / ") || '<span class="note">—</span>'}${x.joga_no_gol && x.pos_principal !== "Goleiro" ? " · 🧤" : ""}</td>
         <td>${x.jogos}</td><td class="acoes"><button class="btn sec peq" onclick="admJogadores($('#adm-corpo'),${x.id});scrollTo(0,0)">Editar</button></td></tr>`).join("")}
       </tbody></table></div></div>`;
 }
 async function admSalvarJogador(id) {
   const b = { nome: $("#fj-nome").value, tipo: $("#fj-tipo").value, celular: $("#fj-cel").value, pos_principal: $("#fj-p1").value,
-    pos_secundaria: $("#fj-p2").value, ativo: $("#fj-ativo").value === "1" };
+    pos_secundaria: $("#fj-p2").value, joga_no_gol: $("#fj-gol").value === "1", ativo: $("#fj-ativo").value === "1" };
   try {
     await API(id ? "PUT" : "POST", "/api/admin/jogadores" + (id ? "/" + id : ""), b);
     await renderAdmin("jogadores");

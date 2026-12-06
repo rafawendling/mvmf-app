@@ -132,7 +132,7 @@ async function rotear(req, env, url) {
 /* ------------------------------------------------------------------ dados públicos */
 async function dadosPublicos(env) {
   const [jog, jogos, part, cfg] = await env.DB.batch([
-    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, foto, ativo FROM jogadores ORDER BY nome"),
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
     env.DB.prepare("SELECT valor FROM config WHERE chave = 'min_presenca'"),
@@ -283,16 +283,17 @@ async function adminSalvarJogador(env, id, b) {
   let celular = null;
   if (b.celular) { celular = normalizarCelular(b.celular); if (!celular) falha(400, "Celular inválido. Use DDD + número."); }
   const pos = v => (v ? (POSICOES.includes(v) ? v : falha(400, `Posição inválida: ${v}`)) : null);
-  const vals = [nome, tipo, celular, pos(b.pos_principal), pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1,
-    b.nota_ajuste === "" || b.nota_ajuste == null ? null : Number(b.nota_ajuste)];
+  const p1 = pos(b.pos_principal);
+  const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1,
+    b.nota_ajuste === "" || b.nota_ajuste == null ? null : Number(b.nota_ajuste), b.joga_no_gol || p1 === "Goleiro" ? 1 : 0];
   try {
     if (id) {
       await env.DB.prepare(
-        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, nota_ajuste=? WHERE id=?"
+        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, nota_ajuste=?, joga_no_gol=? WHERE id=?"
       ).bind(...vals, id).run();
     } else {
       const r = await env.DB.prepare(
-        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, nota_ajuste) VALUES (?,?,?,?,?,?,?)"
+        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, nota_ajuste, joga_no_gol) VALUES (?,?,?,?,?,?,?,?)"
       ).bind(...vals).run();
       id = r.meta.last_row_id;
     }
