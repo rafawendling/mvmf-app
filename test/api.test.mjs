@@ -150,7 +150,18 @@ test("lançamento de jogo: escalação, finalização, jogador novo e exclusão"
   assert.equal((await chamar("GET", "/api/publico/dados")).corpo.jogos.length, 28);
   // regras e config
   r = await chamar("GET", "/api/admin/regras", null, ck);
-  assert.equal(r.corpo.regras[0].jogador1, "Jair Misael");
+  assert.deepEqual(r.corpo.regras[0].nomes, ["Jair Misael", "Darci"]);
+  const ids = (await chamar("GET", "/api/admin/jogadores", null, ck)).corpo.jogadores.slice(0, 3).map(j => j.id);
+  r = await chamar("POST", "/api/admin/regras", { regra: "grupo_espalhado", jogadores: ids.slice(0, 2) }, ck);
+  assert.equal(r.status, 400, "grupo precisa de 3");
+  r = await chamar("POST", "/api/admin/regras", { regra: "grupo_espalhado", jogadores: ids }, ck);
+  assert.equal(r.status, 200);
+  r = await chamar("POST", "/api/admin/regras", { regra: "pref_azul", jogadores: [ids[0]] }, ck);
+  assert.equal(r.status, 200);
+  r = await chamar("GET", "/api/admin/sorteio?data=2026-12-19", null, ck);
+  const grupo = r.corpo.regras.find(x => x.regra === "grupo_espalhado");
+  assert.deepEqual(grupo.ids, ids);
+  assert.equal(r.corpo.regras.find(x => x.regra === "pref_azul").b, null);
   r = await chamar("PUT", "/api/admin/config", { min_presenca: "0.25" }, ck);
   assert.equal((await chamar("GET", "/api/publico/dados")).corpo.config.min_presenca, 0.25);
 });

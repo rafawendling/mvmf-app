@@ -11,6 +11,10 @@
 (function () {
   const GRUPO = { "Defesa": "D", "Ala": "A", "Meio defensivo": "M", "Meio ofensivo": "M", "Atacante": "T" };
   const ALVO_TITULARES = { D: 1, A: 2, M: 2, T: 1 };
+  const SIGLAS = ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"];
+  // A = Azul, B = Verde
+  const TIME_FIXO = { sempre_azul: { lado: "A", obrigatoria: true }, sempre_verde: { lado: "B", obrigatoria: true },
+    pref_azul: { lado: "A", obrigatoria: false }, pref_verde: { lado: "B", obrigatoria: false } };
 
   function rngPadrao() { return Math.random(); }
   function embaralhar(lista, rng) {
@@ -45,6 +49,18 @@
     const ladoDe = {};
     A.forEach(j => ladoDe[j.id] = "A"); B.forEach(j => ladoDe[j.id] = "B");
     for (const r of ctx.regras) {
+      // time fixo (um jogador)
+      if (TIME_FIXO[r.regra]) {
+        const lado = ladoDe[r.a];
+        if (lado && lado !== TIME_FIXO[r.regra].lado) c += TIME_FIXO[r.regra].obrigatoria ? 100 : ctx.pesoPref;
+        continue;
+      }
+      // grupo: nunca todos no mesmo time
+      if (r.regra === "grupo_espalhado") {
+        const lados = (r.ids || []).map(id => ladoDe[id]).filter(Boolean);
+        if (lados.length >= 2 && lados.every(l => l === lados[0])) c += 100;
+        continue;
+      }
       const a = ladoDe[r.a], b = ladoDe[r.b];
       if (!a || !b) continue;
       if (r.regra === "nunca_juntos" && a === b) c += 100;
@@ -52,6 +68,17 @@
       // preferenciais: seguidas enquanto custarem menos que `pesoPref` de diferença de força
       if (r.regra === "pref_separados" && a === b) c += ctx.pesoPref;
       if (r.regra === "pref_juntos" && a !== b) c += ctx.pesoPref;
+    }
+    // opção: convidados espalhados entre os times
+    if (ctx.dividirConvidados) {
+      const d = Math.abs(A.filter(j => j.tipo === "Convidado").length - B.filter(j => j.tipo === "Convidado").length);
+      c += ctx.dividirConvidados * Math.max(0, d - 1);
+    }
+    // opção: equilibrar cada atributo (escala 1–5; sem atributos, vale a nota)
+    if (ctx.equilibrarAtributos) {
+      let dif = 0;
+      for (const s of SIGLAS) dif += Math.abs(soma(A, j => j.attrs?.[s] ?? j.nota) - soma(B, j => j.attrs?.[s] ?? j.nota));
+      c += ctx.equilibrarAtributos * dif / SIGLAS.length;
     }
     // evitar repetir a divisão da semana anterior
     const comLado = [...A, ...B].filter(j => ctx.ultimoLado[j.id]);
@@ -64,8 +91,9 @@
   }
 
   /** Escolhe os titulares de um time pela ordem de preferência e equilíbrio de posições. */
-  function definirTitulares(linha, vagas, rng = rngPadrao) {
-    const faixa = j => (j.tipo !== "Convidado" && j.jogouUltimo ? 0 : j.tipo !== "Convidado" ? 1 : 2);
+  function definirTitulares(linha, vagas, rng = rngPadrao, rodizio = false) {
+    // rodízio: entre os fixos que jogaram, quem foi reserva no jogo anterior vem primeiro
+    const faixa = j => j.tipo === "Convidado" ? 3 : !j.jogouUltimo ? 2 : rodizio && !j.foiReserva ? 1 : 0;
     const restantes = embaralhar(linha, rng);
     const titulares = [];
     const cont = { D: 0, A: 0, M: 0, T: 0 };
@@ -93,10 +121,14 @@
    * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'|'pref_separados'|'pref_juntos'}
    * @param {number} o.pesoPref   custo de quebrar uma regra preferencial (padrão 1,5)
    * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
+   * @param {boolean} o.rodizio   rodízio do banco (jogador.foiReserva = reserva no jogo anterior)
+   * @param {number} o.dividirConvidados  peso para espalhar convidados (0 = desligado)
+   * @param {number} o.equilibrarAtributos peso para equilibrar cada atributo (jogador.attrs em 1–5; 0 = desligado)
    */
   function sortear(o) {
     const rng = o.rng || rngPadrao;
-    const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {}, pesoPref: o.pesoPref ?? 1.5 };
+    const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {}, pesoPref: o.pesoPref ?? 1.5,
+      dividirConvidados: o.dividirConvidados || 0, equilibrarAtributos: o.equilibrarAtributos || 0 };
     const avisos = [];
     const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
     let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
@@ -136,6 +168,12 @@
     let gkA = null, gkB = null;
     if (gkOrd.length === 2) { if (fA <= fB) [gkA, gkB] = gkOrd; else [gkB, gkA] = gkOrd; }
     else if (gkOrd.length === 1) { if (fA <= fB) gkA = gkOrd[0]; else gkB = gkOrd[0]; }
+    // regra de time fixo para um goleiro do dia: troca os goleiros de lado
+    for (const r of ctx.regras) {
+      const tf = TIME_FIXO[r.regra]; if (!tf) continue;
+      const querA = tf.lado === "A";
+      if ((querA && gkB && gkB.id === r.a) || (!querA && gkA && gkA.id === r.a)) [gkA, gkB] = [gkB, gkA];
+    }
     const semGoleiro = [];
     if (!gkA) semGoleiro.push(["Azul", A]);
     if (!gkB) semGoleiro.push(["Verde", B]);
@@ -145,8 +183,22 @@
     }
 
     const vagas = o.linhaPorTime || 6;
-    const tA = definirTitulares(A, vagas, rng), tB = definirTitulares(B, vagas, rng);
+    const tA = definirTitulares(A, vagas, rng, !!o.rodizio), tB = definirTitulares(B, vagas, rng, !!o.rodizio);
     for (const r of ctx.regras) {
+      if (TIME_FIXO[r.regra]) {
+        const j = porId[r.a]; if (!j || gks.includes(j)) continue;
+        const naA = A.some(x => x.id === r.a), quer = TIME_FIXO[r.regra].lado === "A";
+        if (naA !== quer) avisos.push(TIME_FIXO[r.regra].obrigatoria
+          ? `Não foi possível colocar ${j.nome} no ${quer ? "Azul" : "Verde"}.`
+          : `${j.nome} ficou no ${naA ? "Azul" : "Verde"} (regra preferencial) para os times ficarem equilibrados.`);
+        continue;
+      }
+      if (r.regra === "grupo_espalhado") {
+        const pres = (r.ids || []).filter(id => A.some(x => x.id === id) || B.some(x => x.id === id));
+        if (pres.length >= 2 && (pres.every(id => A.some(x => x.id === id)) || pres.every(id => B.some(x => x.id === id))))
+          avisos.push(`Não foi possível separar o grupo ${pres.map(id => porId[id].nome).join(", ")}.`);
+        continue;
+      }
       const ladoA = x => A.some(j => j.id === x), ladoB = x => B.some(j => j.id === x);
       const ambos = (ladoA(r.a) || ladoB(r.a)) && (ladoA(r.b) || ladoB(r.b));
       if (!ambos) continue;

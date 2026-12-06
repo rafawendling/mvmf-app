@@ -383,26 +383,51 @@ function renderTimesDoDia() {
     <div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div>`;
 }
 
+const TIPOS_REGRA = {
+  nunca_juntos: ["Nunca juntos", 2], sempre_juntos: ["Sempre juntos", 2],
+  pref_separados: ["Preferencialmente separados", 2], pref_juntos: ["Preferencialmente juntos", 2],
+  sempre_azul: ["Sempre no Azul", 1], sempre_verde: ["Sempre no Verde", 1],
+  pref_azul: ["Preferencialmente no Azul", 1], pref_verde: ["Preferencialmente no Verde", 1],
+  grupo_espalhado: ["Grupo: nunca todos no mesmo time", 4],
+};
+const OPCOES_SORTEIO = [
+  ["rodizio_banco", "Rodízio do banco", "Quem foi reserva no jogo anterior começa como titular."],
+  ["dividir_convidados", "Espalhar convidados", "Os convidados ficam divididos entre os dois times."],
+  ["equilibrar_atributos", "Equilibrar atributos", "Além da nota geral, equilibra cada atributo (velocidade, defesa...). Só faz efeito depois da avaliação de atributos."],
+];
 async function admRegras(c) {
-  const [{ regras }, { jogadores }] = await Promise.all([API("GET", "/api/admin/regras"), API("GET", "/api/admin/jogadores")]);
-  const opts = jogadores.filter(j => j.ativo).map(j => `<option value="${j.id}">${esc(j.nome)}</option>`).join("");
-  c.innerHTML = `<div class="card">
-    <p class="note">Regras que o sorteio dos times vai respeitar.<br>
-      <b>Nunca / sempre</b>: obrigatórias — só são quebradas se for impossível cumprir (aparece um aviso).<br>
-      <b>Preferencialmente</b>: o sorteio segue a regra, mas abre mão dela quando cumpri-la deixaria os times desequilibrados (aparece um aviso).</p>
+  const [{ regras }, { jogadores }, { config }] = await Promise.all([API("GET", "/api/admin/regras"), API("GET", "/api/admin/jogadores"), API("GET", "/api/admin/config")]);
+  const conf = Object.fromEntries(config.map(x => [x.chave, x.valor]));
+  const opts = `<option value="">—</option>` + jogadores.filter(j => j.ativo).map(j => `<option value="${j.id}">${esc(j.nome)}</option>`).join("");
+  const desc = r => { const n = r.nomes.map(x => `<b>${esc(x)}</b>`); return TIPOS_REGRA[r.regra][1] === 1 ? n[0] : r.regra === "grupo_espalhado" ? n.join(", ") : `${n[0]} e ${n[1]}`; };
+  c.innerHTML = `<div class="card"><h3>Regras entre jogadores</h3>
+    <p class="note"><b>Obrigatórias</b> (nunca, sempre, grupo): só são quebradas se for impossível cumprir.
+      <b>Preferenciais</b>: o sorteio segue, mas abre mão quando deixariam os times desequilibrados. Nos dois casos aparece um aviso.</p>
     <div class="form-grid">
-      <label class="campo"><span>Jogador 1</span><select id="rg-1">${opts}</select></label>
-      <label class="campo"><span>Jogador 2</span><select id="rg-2">${opts}</select></label>
-      <label class="campo"><span>Regra</span><select id="rg-r"><option value="nunca_juntos">Nunca juntos</option><option value="sempre_juntos">Sempre juntos</option><option value="pref_separados">Preferencialmente separados</option><option value="pref_juntos">Preferencialmente juntos</option></select></label>
+      <label class="campo"><span>Regra</span><select id="rg-r" onchange="rgCampos()">${Object.entries(TIPOS_REGRA).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
+      ${[1, 2, 3, 4].map(n => `<label class="campo rg-j" data-n="${n}"><span>Jogador ${n}</span><select id="rg-${n}">${opts}</select></label>`).join("")}
       <button class="btn ok" onclick="admCriarRegra()">Adicionar</button>
     </div><div id="rg-msg"></div>
     <div class="tbl" style="margin-top:14px"><table class="lista-adm"><thead><tr><th>Jogadores</th><th>Regra</th><th></th></tr></thead><tbody>
-      ${regras.map(r => `<tr><td><b>${esc(r.jogador1)}</b> e <b>${esc(r.jogador2)}</b></td><td>${({ nunca_juntos: "Nunca juntos", sempre_juntos: "Sempre juntos", pref_separados: "Preferencialmente separados", pref_juntos: "Preferencialmente juntos" })[r.regra]}</td>
+      ${regras.map(r => `<tr><td>${desc(r)}</td><td>${TIPOS_REGRA[r.regra][0]}</td>
         <td class="acoes"><button class="btn perigo peq" onclick="admExcluirRegra(${r.id})">Excluir</button></td></tr>`).join("") || `<tr><td colspan="3" class="note">Nenhuma regra.</td></tr>`}
-    </tbody></table></div></div>`;
+    </tbody></table></div></div>
+  <div class="card"><h3>Opções do sorteio</h3>
+    ${OPCOES_SORTEIO.map(([k, t, d]) => `<label class="cv-item ${conf[k] !== "0" ? "on" : ""}" style="margin-bottom:6px"><input type="checkbox" ${conf[k] !== "0" ? "checked" : ""} onchange="admOpcaoSorteio('${k}', this.checked)">
+      <span>${t}</span><small>${d}</small></label>`).join("")}
+  </div>`;
+  rgCampos();
 }
+function rgCampos() {
+  const qtd = TIPOS_REGRA[$("#rg-r").value][1];
+  document.querySelectorAll(".rg-j").forEach(l => { l.style.display = +l.dataset.n > qtd ? "none" : ""; });
+  $(".rg-j[data-n='1'] span").textContent = qtd === 1 ? "Jogador" : "Jogador 1";
+}
+async function admOpcaoSorteio(k, on) { await API("PUT", "/api/admin/config", { [k]: on ? 1 : 0 }); renderAdmin("regras"); }
 async function admCriarRegra() {
-  try { await API("POST", "/api/admin/regras", { jogador1_id: $("#rg-1").value, jogador2_id: $("#rg-2").value, regra: $("#rg-r").value }); renderAdmin("regras"); }
+  const qtd = TIPOS_REGRA[$("#rg-r").value][1];
+  const jogadores = [1, 2, 3, 4].filter(n => n <= qtd).map(n => $("#rg-" + n).value).filter(Boolean);
+  try { await API("POST", "/api/admin/regras", { regra: $("#rg-r").value, jogadores }); renderAdmin("regras"); }
   catch (e) { $("#rg-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 async function admExcluirRegra(id) { if (confirm("Excluir esta regra?")) { await API("DELETE", "/api/admin/regras/" + id); renderAdmin("regras"); } }

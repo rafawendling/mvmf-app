@@ -417,17 +417,25 @@ async function adminSalvarConfig(env, b) {
   return json({ ok: true });
 }
 async function adminListarRegras(env) {
-  const r = await env.DB.prepare(
-    `SELECT r.id, r.regra, r.obs, a.nome AS jogador1, b.nome AS jogador2 FROM regras_sorteio r
-       JOIN jogadores a ON a.id = r.jogador1_id JOIN jogadores b ON b.id = r.jogador2_id ORDER BY a.nome`
-  ).all();
-  return json({ regras: r.results });
+  const [r, jog] = await env.DB.batch([
+    env.DB.prepare("SELECT id, regra, obs, jogador1_id, jogador2_id, extra FROM regras_sorteio ORDER BY id"),
+    env.DB.prepare("SELECT id, nome FROM jogadores"),
+  ]);
+  const nome = Object.fromEntries(jog.results.map(j => [j.id, j.nome]));
+  return json({ regras: r.results.map(x => ({ id: x.id, regra: x.regra, obs: x.obs, nomes: idsDaRegra(x).map(id => nome[id] || "?") })) });
 }
+const REGRAS_PAR = ["nunca_juntos", "sempre_juntos", "pref_separados", "pref_juntos"];
+const REGRAS_TIME = ["sempre_azul", "sempre_verde", "pref_azul", "pref_verde"];
+const idsDaRegra = x => [x.jogador1_id, x.jogador2_id, ...JSON.parse(x.extra || "[]")].filter(v => v != null);
 async function adminCriarRegra(env, b) {
-  const regra = ["nunca_juntos", "sempre_juntos", "pref_separados", "pref_juntos"].includes(b.regra) ? b.regra : "nunca_juntos";
-  if (!b.jogador1_id || !b.jogador2_id || +b.jogador1_id === +b.jogador2_id) falha(400, "Escolha dois jogadores diferentes.");
-  await env.DB.prepare("INSERT INTO regras_sorteio (jogador1_id, jogador2_id, regra, obs) VALUES (?, ?, ?, ?)")
-    .bind(+b.jogador1_id, +b.jogador2_id, regra, b.obs || null).run();
+  const regra = b.regra;
+  const ids = [...new Set((b.jogadores || [b.jogador1_id, b.jogador2_id]).filter(v => v != null && v !== "").map(Number))];
+  if (REGRAS_PAR.includes(regra)) { if (ids.length !== 2) falha(400, "Escolha dois jogadores diferentes."); }
+  else if (REGRAS_TIME.includes(regra)) { if (ids.length < 1) falha(400, "Escolha o jogador."); ids.length = 1; }
+  else if (regra === "grupo_espalhado") { if (ids.length < 3) falha(400, "Escolha pelo menos 3 jogadores diferentes para o grupo."); }
+  else falha(400, "Regra desconhecida.");
+  await env.DB.prepare("INSERT INTO regras_sorteio (jogador1_id, jogador2_id, extra, regra, obs) VALUES (?, ?, ?, ?, ?)")
+    .bind(ids[0], ids[1] ?? null, ids.length > 2 ? JSON.stringify(ids.slice(2)) : null, regra, b.obs || null).run();
   return json({ ok: true });
 }
 async function adminExcluirRegra(env, id) {
@@ -453,10 +461,10 @@ async function adminDadosSorteio(env, data) {
   const dia = data || new Date().toISOString().slice(0, 10);
   const [jog, regras, cfg, ant] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, nota_ajuste, ativo FROM jogadores WHERE ativo = 1 ORDER BY nome"),
-    env.DB.prepare("SELECT jogador1_id AS a, jogador2_id AS b, regra FROM regras_sorteio"),
+    env.DB.prepare("SELECT jogador1_id, jogador2_id, extra, regra FROM regras_sorteio"),
     env.DB.prepare("SELECT chave, valor FROM config"),
     env.DB.prepare(
-      `SELECT p.jogador_id, p.time, p.goleiro FROM participacoes p
+      `SELECT p.jogador_id, p.time, p.goleiro, p.titular FROM participacoes p
         WHERE p.jogo_id = (SELECT id FROM jogos WHERE data < ? AND status = 'finalizado' ORDER BY data DESC LIMIT 1)`
     ).bind(dia),
   ]);
@@ -465,10 +473,13 @@ async function adminDadosSorteio(env, data) {
   for (const j of jog.results) {
     const n = notas.get(j.id);
     j.overall = n?.overall ?? null;
+    j.atributos = n?.atributos && j.pos_principal !== "Goleiro"
+      ? Object.fromEntries(Object.entries(n.atributos).filter(([, v]) => v != null).map(([k, v]) => [k, Math.round(para5(v) * 100) / 100])) : null;
     j.nota_sorteio = n?.overall != null ? Math.round(para5(n.overall) * 100) / 100 : (j.nota_ajuste ?? null);
   }
   return json({
-    data: dia, jogadores: jog.results, regras: regras.results, anterior: ant.results, jogoNaData: atual,
+    data: dia, jogadores: jog.results, anterior: ant.results, jogoNaData: atual,
+    regras: regras.results.map(x => { const ids = idsDaRegra(x); return { a: ids[0], b: ids[1] ?? null, ids, regra: x.regra }; }),
     config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
   });
 }

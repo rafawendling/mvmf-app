@@ -107,3 +107,26 @@ test("regras preferenciais: quebradas quando deixariam os times desequilibrados"
   const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(3), tentativas: 500, linhaPorTime: 4, regras: [{ a: 1, b: 2, regra: "sempre_juntos" }] });
   assert.equal(r.azul.linha.some(j => j.id === 1), r.azul.linha.some(j => j.id === 2));
 });
+
+test("time fixo, grupo, convidados espalhados e rodízio do banco", () => {
+  for (let s = 1; s <= 10; s++) {
+    const r = M.sortear({ jogadores: elenco(14), goleiros: [], rng: rngSemente(s), tentativas: 800,
+      regras: [{ a: 5, regra: "sempre_verde" }, { a: 1, b: 2, ids: [1, 2, 3], regra: "grupo_espalhado" }] });
+    assert.ok(r.verde.linha.some(j => j.id === 5), `semente ${s}: 5 no Verde`);
+    const noAzul = [1, 2, 3].filter(id => r.azul.linha.some(j => j.id === id)).length;
+    assert.ok(noAzul >= 1 && noAzul <= 2, `semente ${s}: grupo espalhado`);
+  }
+  // convidados: com a opção ligada, ficam divididos
+  const conv = elenco(14).map(j => ({ ...j, nota: 3, pos1: "Ala", tipo: j.id <= 4 ? "Convidado" : "Fixo" }));
+  for (let s = 1; s <= 10; s++) {
+    const r = M.sortear({ jogadores: conv, goleiros: [], rng: rngSemente(s), tentativas: 800, dividirConvidados: 1 });
+    const cA = r.azul.linha.filter(j => j.tipo === "Convidado").length;
+    assert.equal(cA, 2, `semente ${s}: ${cA} convidados no Azul`);
+  }
+  // rodízio: quem foi reserva entra de titular
+  const linha = elenco(7).map(j => ({ ...j, pos1: "Ala", foiReserva: j.id === 7 }));
+  for (let s = 1; s <= 10; s++) {
+    const t = M.definirTitulares(linha, 6, rngSemente(s), true);
+    assert.ok(t.titulares.some(j => j.id === 7), `semente ${s}`);
+  }
+});
