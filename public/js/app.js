@@ -13,7 +13,7 @@ async function API(metodo, url, dados) {
 }
 
 let EU = null;
-const ABAS = ["classif", "goleiros", "completo", "destaques", "jogos", "entrar", "admin"];
+const ABAS = ["hoje", "classif", "goleiros", "completo", "destaques", "jogos", "entrar", "admin"];
 
 /* ---------------------------------------------------------------- navegação */
 function abrirAba(t) {
@@ -98,7 +98,7 @@ function loginCriarPin() {
 const loginEntrar = () => etapaLogin(API("POST", "/api/auth/entrar", { celular: LOGIN.celular, pin: $("#in-pin").value }));
 
 /* ---------------------------------------------------------------- administração */
-const ADM = { aba: "lancar" };
+const ADM = { aba: "sorteio" };
 const POSICOES = ["Goleiro", "Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
 const dataHora = s => s ? new Date(s.replace(" ", "T") + (s.includes("T") ? "" : "Z")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const formatarCel = c => c ? c.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") : "";
@@ -107,14 +107,16 @@ async function renderAdmin(aba) {
   if (aba) ADM.aba = aba;
   let pend = 0;
   try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
-  const sub = [["lancar", "🗓️ Lançar jogo"], ["acessos", "🔑 Acessos" + (pend ? `<span class="cnt">${pend}</span>` : "")], ["jogadores", "👥 Jogadores"],
+  const sub = [["sorteio", "🎲 Sorteio"], ["lancar", "🗓️ Lançar jogo"], ["acessos", "🔑 Acessos" + (pend ? `<span class="cnt">${pend}</span>` : "")], ["jogadores", "👥 Jogadores"], ["notas", "⭐ Notas"],
     ["regras", "🔀 Regras do sorteio"], ["config", "⚙️ Configurações"], ["log", "📜 Registro"]];
   $("#admin").innerHTML = `<h2>Administração</h2>
     <div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>
     <div id="adm-corpo"><div class="note">Carregando…</div></div>`;
   const c = $("#adm-corpo");
   try {
+    if (ADM.aba === "sorteio") await SR.montar(c, API);
     if (ADM.aba === "lancar") await LC.montar(c, API);
+    if (ADM.aba === "notas") await admNotas(c);
     if (ADM.aba === "acessos") await admAcessos(c);
     if (ADM.aba === "jogadores") await admJogadores(c);
     if (ADM.aba === "regras") await admRegras(c);
@@ -184,6 +186,50 @@ async function admSalvarJogador(id) {
     await renderAdmin("jogadores");
     $("#fj-msg").innerHTML = `<div class="msg ok">Salvo.</div>`;
   } catch (e) { $("#fj-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+
+async function admNotas(c) {
+  const { jogadores } = await API("GET", "/api/admin/jogadores");
+  const ativos = jogadores.filter(j => j.ativo);
+  const opts = v => ["", 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(n => `<option value="${n}" ${String(v ?? "") === String(n) ? "selected" : ""}>${n === "" ? "—" : String(n).replace(".", ",")}</option>`).join("");
+  const comNota = ativos.filter(j => j.nota_ajuste != null);
+  c.innerHTML = `<div class="card">
+    <p class="note">Nota de 1 a 5 de cada jogador, usada no sorteio até começar a votação do grupo. Só você vê estas notas.
+      Quem estiver sem nota entra no sorteio com a média dos presentes. ${comNota.length} de ${ativos.length} com nota.</p>
+    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Posições</th><th>Jogos</th><th>Nota</th></tr></thead><tbody>
+      ${ativos.map(j => `<tr><td><b class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</b></td>
+        <td>${[j.pos_principal, j.pos_secundaria].filter(Boolean).join(" / ") || '<span class="note">—</span>'}</td><td>${j.jogos}</td>
+        <td><select class="nota-sel" data-id="${j.id}">${opts(j.nota_ajuste)}</select></td></tr>`).join("")}
+    </tbody></table></div>
+    <button class="btn ok" style="margin-top:12px" onclick="admSalvarNotas()">Salvar notas</button><div id="nt-msg"></div></div>`;
+}
+async function admSalvarNotas() {
+  const notas = [...document.querySelectorAll(".nota-sel")].map(s => ({ id: +s.dataset.id, nota: s.value }));
+  try { const r = await API("PUT", "/api/admin/notas", { notas }); $("#nt-msg").innerHTML = `<div class="msg ok">Notas salvas.</div>`; }
+  catch (e) { $("#nt-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+
+/* ---------------------------------------------------------------- times do dia (público) */
+function renderTimesDoDia() {
+  if (!DADOS) return;
+  const esc_ = DADOS.jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
+  const alvo = $("#times-dia");
+  if (esc_ && !location.hash && !renderTimesDoDia.jaAbriu) { renderTimesDoDia.jaAbriu = true; abrirAba("hoje"); }
+  if (!esc_) { alvo.innerHTML = `<div class="card"><p class="note">Os times do próximo jogo aparecem aqui assim que forem sorteados.</p></div>`; return; }
+  const nome = Object.fromEntries(DADOS.jogadores.map(j => [j.id, j]));
+  const ps = DADOS.participacoes.filter(p => p.jogo_id === esc_.id);
+  const [y, m, d] = esc_.data.split("-");
+  const time = (t, k) => {
+    const lt = ps.filter(p => p.time === t).sort((a, b) => a.ordem - b.ordem);
+    const li = p => { const j = nome[p.jogador_id] || {}; return `<li><span class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span><span class="num">${p.camisa ?? ""}</span></li>`; };
+    const gol = lt.filter(p => p.goleiro), tit = lt.filter(p => !p.goleiro && p.titular !== 0), res = lt.filter(p => !p.goleiro && p.titular === 0);
+    return `<div class="card time-card ${k}"><h3>${t}</h3>
+      <div class="papel">🧤 Goleiro</div><ul class="tl">${gol.map(li).join("") || "<li>—</li>"}</ul>
+      <div class="papel">Titulares</div><ul class="tl">${tit.map(li).join("")}</ul>
+      ${res.length ? `<div class="papel">Reservas</div><ul class="tl">${res.map(li).join("")}</ul>` : ""}</div>`;
+  };
+  alvo.innerHTML = `<p class="note">Jogo de ${d}/${m}/${y}. Convidados em <span class="conv">laranja</span>.</p>
+    <div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div>`;
 }
 
 async function admRegras(c) {

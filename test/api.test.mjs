@@ -154,3 +154,33 @@ test("lançamento de jogo: escalação, finalização, jogador novo e exclusão"
   r = await chamar("PUT", "/api/admin/config", { min_presenca: "0.25" }, ck);
   assert.equal((await chamar("GET", "/api/publico/dados")).corpo.config.min_presenca, 0.25);
 });
+
+test("notas do administrador, dados do sorteio e titulares salvos", async () => {
+  const { chamar } = ambiente();
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres[0].id });
+  const ck = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  const { corpo: { jogadores } } = await chamar("GET", "/api/admin/jogadores", null, ck);
+  const jair = jogadores.find(j => j.nome === "Jair"), yuri = jogadores.find(j => j.nome === "Yuri");
+  let r = await chamar("PUT", "/api/admin/notas", { notas: [{ id: jair.id, nota: "4,5" }, { id: yuri.id, nota: 3 }] }, ck);
+  assert.equal(r.status, 200);
+  r = await chamar("PUT", "/api/admin/notas", { notas: [{ id: jair.id, nota: 7 }] }, ck);
+  assert.equal(r.status, 400);
+  r = await chamar("GET", "/api/admin/sorteio?data=2026-12-12", null, ck);
+  assert.equal(r.corpo.jogadores.find(j => j.id === jair.id).nota_ajuste, 4.5);
+  assert.equal(r.corpo.anterior.length, 18, "jogo de 05/12 é o anterior");
+  assert.equal(r.corpo.config.jogadores_linha, 6);
+  assert.equal(r.corpo.regras.length, 1);
+  // notas não aparecem nos dados públicos
+  const pub = (await chamar("GET", "/api/publico/dados")).corpo;
+  assert.ok(!("nota_ajuste" in pub.jogadores[0]));
+  // titular é guardado na escalação
+  await chamar("PUT", "/api/admin/jogos/2026-12-12", { status: "escalado",
+    azul: [{ nome: "Rodrigo", goleiro: true, titular: true }, { nome: "Jair", titular: true }, { nome: "Lucas", titular: false }],
+    verde: [{ nome: "Marcos", goleiro: true, titular: true }, { nome: "Yuri", titular: true }] }, ck);
+  r = await chamar("GET", "/api/admin/jogos/2026-12-12", null, ck);
+  assert.equal(r.corpo.jogo.azul.find(x => x.nome === "Lucas").titular, 0);
+  const pub2 = (await chamar("GET", "/api/publico/dados")).corpo;
+  assert.equal(pub2.jogos.at(-1).status, "escalado");
+  assert.ok(pub2.participacoes.some(p => p.titular === 0));
+});

@@ -1,0 +1,84 @@
+// Testes do motor do sorteio
+import test from "node:test";
+import assert from "node:assert/strict";
+import "../public/js/motor-sorteio.js";
+const M = globalThis.MotorSorteio;
+
+function rngSemente(s = 42) { return () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296); }
+const POS = ["Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
+function elenco(n, extra = {}) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: i + 1, nome: "J" + (i + 1), tipo: "Fixo", pos1: POS[i % 5], pos2: null,
+    nota: 5 - (i % 9) * 0.5, jogaNoGol: false, jogouUltimo: true, ...(extra[i + 1] || {}),
+  }));
+}
+
+test("16 presentes: 2 goleiros, 7 de linha por time, 6 titulares cada", () => {
+  const js = elenco(16, { 15: { pos1: "Goleiro", nota: 4 }, 16: { pos1: "Goleiro", nota: 2 } });
+  const r = M.sortear({ jogadores: js, goleiros: [15, 16], rng: rngSemente() });
+  assert.equal(r.azul.linha.length, 7); assert.equal(r.verde.linha.length, 7);
+  assert.ok(r.azul.goleiro && r.verde.goleiro);
+  assert.equal(r.azul.titulares.length, 6); assert.equal(r.azul.reservas.length, 1);
+  assert.ok(Math.abs(r.azul.forca - r.verde.forca) <= 1, `diferença ${r.azul.forca} x ${r.verde.forca}`);
+  // goleiro mais forte vai para o time de linha mais fraco
+  const fraco = r.azul.forca <= r.verde.forca ? r.azul : r.verde;
+  assert.equal(fraco.goleiro.id, 15);
+  assert.deepEqual(r.avisos, []);
+});
+
+test("potes: os 3 melhores não caem todos no mesmo time", () => {
+  for (let s = 1; s <= 30; s++) {
+    const js = elenco(14);
+    const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 500 });
+    const topIds = js.slice().sort((a, b) => b.nota - a.nota).slice(0, 3).map(j => j.id);
+    const noAzul = r.azul.linha.filter(j => topIds.includes(j.id)).length;
+    assert.ok(noAzul >= 1 && noAzul <= 2, `semente ${s}: ${noAzul} craques no Azul`);
+  }
+});
+
+test("regra nunca juntos é respeitada", () => {
+  for (let s = 1; s <= 20; s++) {
+    const r = M.sortear({ jogadores: elenco(14), goleiros: [], regras: [{ a: 1, b: 2, regra: "nunca_juntos" }], rng: rngSemente(s), tentativas: 800 });
+    const a1 = r.azul.linha.some(j => j.id === 1), a2 = r.azul.linha.some(j => j.id === 2);
+    assert.notEqual(a1, a2, `semente ${s}`);
+  }
+});
+
+test("número ímpar: jogador extra vai para o time mais fraco", () => {
+  const r = M.sortear({ jogadores: elenco(15), goleiros: [], rng: rngSemente(7) });
+  const [maior, menor] = r.azul.linha.length > r.verde.linha.length ? [r.azul, r.verde] : [r.verde, r.azul];
+  assert.equal(maior.linha.length, 8); assert.equal(menor.linha.length, 7);
+  assert.ok(maior.media <= menor.media + 0.01, "time com um a mais tem média menor");
+});
+
+test("sem goleiro suficiente: avisa e sugere quem joga no gol", () => {
+  const js = elenco(15, { 15: { pos1: "Goleiro" }, 3: { jogaNoGol: true, nome: "Gabriel" } });
+  const r = M.sortear({ jogadores: js, goleiros: [15], rng: rngSemente(3) });
+  assert.equal(r.avisos.length, 1);
+  assert.match(r.avisos[0], /sem goleiro/);
+});
+
+test("titulares: quem jogou a semana passada primeiro, convidados no banco", () => {
+  const linha = [
+    { id: 1, nome: "A", tipo: "Fixo", pos1: "Defesa", jogouUltimo: true, nota: 3 },
+    { id: 2, nome: "B", tipo: "Fixo", pos1: "Ala", jogouUltimo: true, nota: 3 },
+    { id: 3, nome: "C", tipo: "Fixo", pos1: "Ala", jogouUltimo: true, nota: 3 },
+    { id: 4, nome: "D", tipo: "Fixo", pos1: "Meio defensivo", jogouUltimo: true, nota: 3 },
+    { id: 5, nome: "E", tipo: "Fixo", pos1: "Atacante", jogouUltimo: false, nota: 3 },
+    { id: 6, nome: "F", tipo: "Convidado", pos1: "Meio ofensivo", jogouUltimo: true, nota: 5 },
+    { id: 7, nome: "G", tipo: "Fixo", pos1: "Meio ofensivo", jogouUltimo: false, nota: 3 },
+    { id: 8, nome: "H", tipo: "Fixo", pos1: "Defesa", jogouUltimo: false, nota: 3 },
+  ];
+  const { titulares, reservas } = M.definirTitulares(linha, 6, rngSemente(1));
+  const ids = titulares.map(j => j.id).sort();
+  assert.ok([1, 2, 3, 4].every(i => ids.includes(i)), "os 4 que jogaram começam");
+  assert.ok(reservas.some(j => j.id === 6), "convidado no banco");
+  // completa com fixos que faltam posição: Atacante (E) e Meio ofensivo (G) antes de outra Defesa (H)
+  assert.deepEqual(ids, [1, 2, 3, 4, 5, 7]);
+});
+
+test("sugestão para atrasado vai para o time mais fraco", () => {
+  const azul = [{ id: 1, nota: 5, pos1: "Ala" }, { id: 2, nota: 5, pos1: "Ala" }];
+  const verde = [{ id: 3, nota: 2, pos1: "Ala" }, { id: 4, nota: 2, pos1: "Ala" }];
+  assert.equal(M.sugerirTime({ id: 9, nota: 3, pos1: "Ala" }, azul, verde), "Verde");
+});

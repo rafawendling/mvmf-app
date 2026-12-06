@@ -119,6 +119,8 @@ async function rotear(req, env, url) {
     if (rec === "jogos" && m === "GET" && id) return adminLerJogo(env, id);
     if (rec === "jogos" && m === "PUT" && id) return adminSalvarJogo(env, id, await corpo(req));
     if (rec === "jogos" && m === "DELETE" && id) return adminExcluirJogo(env, id);
+    if (rec === "notas" && m === "PUT") return adminSalvarNotas(env, await corpo(req));
+    if (rec === "sorteio" && m === "GET") return adminDadosSorteio(env, url.searchParams.get("data"));
     if (rec === "config" && m === "GET") return adminLerConfig(env);
     if (rec === "config" && m === "PUT") return adminSalvarConfig(env, await corpo(req));
     if (rec === "regras" && m === "GET") return adminListarRegras(env);
@@ -134,7 +136,7 @@ async function dadosPublicos(env) {
   const [jog, jogos, part, cfg] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
-    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
+    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
     env.DB.prepare("SELECT valor FROM config WHERE chave = 'min_presenca'"),
   ]);
   return json({
@@ -284,16 +286,16 @@ async function adminSalvarJogador(env, id, b) {
   if (b.celular) { celular = normalizarCelular(b.celular); if (!celular) falha(400, "Celular inválido. Use DDD + número."); }
   const pos = v => (v ? (POSICOES.includes(v) ? v : falha(400, `Posição inválida: ${v}`)) : null);
   const p1 = pos(b.pos_principal);
-  const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1,
-    b.nota_ajuste === "" || b.nota_ajuste == null ? null : Number(b.nota_ajuste), b.joga_no_gol || p1 === "Goleiro" ? 1 : 0];
+  // a nota do administrador é gravada só pela rota /api/admin/notas
+  const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1, b.joga_no_gol || p1 === "Goleiro" ? 1 : 0];
   try {
     if (id) {
       await env.DB.prepare(
-        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, nota_ajuste=?, joga_no_gol=? WHERE id=?"
+        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, joga_no_gol=? WHERE id=?"
       ).bind(...vals, id).run();
     } else {
       const r = await env.DB.prepare(
-        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, nota_ajuste, joga_no_gol) VALUES (?,?,?,?,?,?,?,?)"
+        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, joga_no_gol) VALUES (?,?,?,?,?,?,?)"
       ).bind(...vals).run();
       id = r.meta.last_row_id;
     }
@@ -312,10 +314,10 @@ async function adminLerJogo(env, data) {
   const jogo = await env.DB.prepare("SELECT id, data, status, obs FROM jogos WHERE data = ?").bind(data).first();
   if (!jogo) return json({ jogo: null });
   const p = await env.DB.prepare(
-    `SELECT j.nome, p.time, p.goleiro, p.camisa, p.gols, p.gols_contra, p.advertencia FROM participacoes p
+    `SELECT j.nome, p.time, p.goleiro, p.titular, p.camisa, p.gols, p.gols_contra, p.advertencia FROM participacoes p
        JOIN jogadores j ON j.id = p.jogador_id WHERE p.jogo_id = ? ORDER BY p.ordem`
   ).bind(jogo.id).all();
-  const conv = x => ({ nome: x.nome, goleiro: !!x.goleiro, camisa: x.camisa ?? "", gols: x.gols, gc: x.gols_contra, adv: !!x.advertencia });
+  const conv = x => ({ nome: x.nome, goleiro: !!x.goleiro, titular: x.titular, camisa: x.camisa ?? "", gols: x.gols, gc: x.gols_contra, adv: !!x.advertencia });
   return json({ jogo: { ...jogo, azul: p.results.filter(x => x.time === "Azul").map(conv), verde: p.results.filter(x => x.time === "Verde").map(conv) } });
 }
 
@@ -333,7 +335,7 @@ async function adminSalvarJogo(env, data, b) {
       if (vistos.has(nome.toLowerCase())) falha(400, `${nome} está escalado duas vezes.`);
       vistos.add(nome.toLowerCase());
       const int = v => Math.max(0, Math.min(99, parseInt(v, 10) || 0));
-      parts.push({ nome, time, goleiro: x.goleiro ? 1 : 0, camisa: x.camisa === "" || x.camisa == null ? null : int(x.camisa),
+      parts.push({ nome, time, goleiro: x.goleiro ? 1 : 0, titular: x.titular == null || x.titular === "" ? null : (x.titular ? 1 : 0), camisa: x.camisa === "" || x.camisa == null ? null : int(x.camisa),
         gols: int(x.gols), gc: int(x.gc), adv: x.adv ? 1 : 0, ordem: parts.length + 1 });
     }
   }
@@ -356,10 +358,10 @@ async function adminSalvarJogo(env, data, b) {
     ).bind(data, status, b.obs ? String(b.obs).slice(0, 300) : null),
     env.DB.prepare("DELETE FROM participacoes WHERE jogo_id = (SELECT id FROM jogos WHERE data = ?)").bind(data),
     env.DB.prepare(
-      `INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, camisa, gols, gols_contra, advertencia, ordem)
+      `INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem)
        SELECT (SELECT id FROM jogos WHERE data = ?1),
               (SELECT id FROM jogadores WHERE nome = json_extract(value, '$.nome') COLLATE NOCASE),
-              json_extract(value, '$.time'), json_extract(value, '$.goleiro'), json_extract(value, '$.camisa'),
+              json_extract(value, '$.time'), json_extract(value, '$.goleiro'), json_extract(value, '$.titular'), json_extract(value, '$.camisa'),
               json_extract(value, '$.gols'), json_extract(value, '$.gc'), json_extract(value, '$.adv'), json_extract(value, '$.ordem')
          FROM json_each(?2)`
     ).bind(data, JSON.stringify(parts)),
@@ -405,4 +407,36 @@ async function adminCriarRegra(env, b) {
 async function adminExcluirRegra(env, id) {
   await env.DB.prepare("DELETE FROM regras_sorteio WHERE id = ?").bind(id).run();
   return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ admin: notas e sorteio */
+async function adminSalvarNotas(env, b) {
+  const notas = (b.notas || []).map(x => ({ id: +x.id, nota: x.nota === "" || x.nota == null ? null : Number(String(x.nota).replace(",", ".")) }));
+  const ruim = notas.find(x => x.nota != null && (isNaN(x.nota) || x.nota < 1 || x.nota > 5));
+  if (ruim) falha(400, "As notas vão de 1 a 5.");
+  await env.DB.prepare(
+    `UPDATE jogadores SET nota_ajuste = (SELECT value->>'nota' FROM json_each(?1) WHERE CAST(value->>'id' AS INTEGER) = jogadores.id)
+      WHERE id IN (SELECT CAST(value->>'id' AS INTEGER) FROM json_each(?1))`
+  ).bind(JSON.stringify(notas)).run();
+  return json({ ok: true, salvas: notas.length });
+}
+
+/** Tudo o que a tela do sorteio precisa: jogadores (com nota), regras, config e o jogo anterior à data. */
+async function adminDadosSorteio(env, data) {
+  if (data) dataValida(data);
+  const dia = data || new Date().toISOString().slice(0, 10);
+  const [jog, regras, cfg, ant] = await env.DB.batch([
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, nota_ajuste, ativo FROM jogadores WHERE ativo = 1 ORDER BY nome"),
+    env.DB.prepare("SELECT jogador1_id AS a, jogador2_id AS b, regra FROM regras_sorteio"),
+    env.DB.prepare("SELECT chave, valor FROM config"),
+    env.DB.prepare(
+      `SELECT p.jogador_id, p.time, p.goleiro FROM participacoes p
+        WHERE p.jogo_id = (SELECT id FROM jogos WHERE data < ? AND status = 'finalizado' ORDER BY data DESC LIMIT 1)`
+    ).bind(dia),
+  ]);
+  const atual = await env.DB.prepare("SELECT id, status FROM jogos WHERE data = ?").bind(dia).first();
+  return json({
+    data: dia, jogadores: jog.results, regras: regras.results, anterior: ant.results, jogoNaData: atual,
+    config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
+  });
 }

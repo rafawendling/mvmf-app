@@ -1,0 +1,169 @@
+/* Motor do sorteio dos times — funções puras (usadas no app e nos testes)
+ *
+ * Regras do grupo:
+ * - Goleiros do dia: um por time (o mais forte vai para o time de linha mais fraco).
+ * - Linha dividida em potes pela nota: cada time recebe a mesma quantidade de cada pote.
+ * - Entre as divisões possíveis, escolhe uma das mais equilibradas (força, posições, regras),
+ *   evitando repetir os times da semana anterior.
+ * - Titulares: quem jogou o jogo anterior tem preferência; convidados e ausentes no jogo anterior
+ *   começam no banco; faltando gente, fixos antes de convidados; tenta equilibrar posições.
+ */
+(function () {
+  const GRUPO = { "Defesa": "D", "Ala": "A", "Meio defensivo": "M", "Meio ofensivo": "M", "Atacante": "T" };
+  const ALVO_TITULARES = { D: 1, A: 2, M: 2, T: 1 };
+
+  function rngPadrao() { return Math.random(); }
+  function embaralhar(lista, rng) {
+    const a = lista.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  const soma = (lista, f) => lista.reduce((s, x) => s + f(x), 0);
+  const grupo = p => GRUPO[p] || null;
+
+  /** Divide a lista (já ordenada da maior para a menor nota) em `k` potes de tamanhos parecidos. */
+  function potes(lista, k) {
+    const n = lista.length, out = [];
+    k = Math.max(1, Math.min(k, n || 1));
+    let ini = 0;
+    for (let i = 0; i < k; i++) { const tam = Math.floor(n / k) + (i < n % k ? 1 : 0); out.push(lista.slice(ini, ini + tam)); ini += tam; }
+    return out;
+  }
+
+  function contarGrupos(time) {
+    const c = { D: 0, A: 0, M: 0, T: 0 };
+    for (const j of time) { const g = grupo(j.pos1); if (g) c[g]++; }
+    return c;
+  }
+
+  /** Custo de uma divisão: quanto menor, melhor. */
+  function custo(A, B, ctx) {
+    const fA = soma(A, j => j.nota), fB = soma(B, j => j.nota);
+    let c = Math.abs(fA - fB);
+    const gA = contarGrupos(A), gB = contarGrupos(B);
+    c += 0.35 * (Math.abs(gA.D - gB.D) + Math.abs(gA.A - gB.A) + Math.abs(gA.M - gB.M) + Math.abs(gA.T - gB.T));
+    const ladoDe = {};
+    A.forEach(j => ladoDe[j.id] = "A"); B.forEach(j => ladoDe[j.id] = "B");
+    for (const r of ctx.regras) {
+      const a = ladoDe[r.a], b = ladoDe[r.b];
+      if (!a || !b) continue;
+      if (r.regra === "nunca_juntos" && a === b) c += 100;
+      if (r.regra === "sempre_juntos" && a !== b) c += 100;
+    }
+    // evitar repetir a divisão da semana anterior
+    const comLado = [...A, ...B].filter(j => ctx.ultimoLado[j.id]);
+    if (comLado.length >= 6) {
+      const iguais = comLado.filter(j => (ladoDe[j.id] === "A" ? "Azul" : "Verde") === ctx.ultimoLado[j.id]).length;
+      const sim = Math.max(iguais, comLado.length - iguais) / comLado.length;
+      if (sim >= 0.85) c += 2;
+    }
+    return c;
+  }
+
+  /** Escolhe os titulares de um time pela ordem de preferência e equilíbrio de posições. */
+  function definirTitulares(linha, vagas, rng = rngPadrao) {
+    const faixa = j => (j.tipo !== "Convidado" && j.jogouUltimo ? 0 : j.tipo !== "Convidado" ? 1 : 2);
+    const restantes = embaralhar(linha, rng);
+    const titulares = [];
+    const cont = { D: 0, A: 0, M: 0, T: 0 };
+    while (titulares.length < Math.min(vagas, linha.length)) {
+      const menorFaixa = Math.min(...restantes.map(faixa));
+      const candidatos = restantes.filter(j => faixa(j) === menorFaixa);
+      const nota = j => {
+        const g1 = grupo(j.pos1), g2 = grupo(j.pos2);
+        const falta = g => (g ? ALVO_TITULARES[g] - cont[g] : 0);
+        return falta(g1) + 0.5 * Math.max(0, falta(g2));
+      };
+      candidatos.sort((x, y) => nota(y) - nota(x));
+      const esc = candidatos[0];
+      titulares.push(esc);
+      const g = grupo(esc.pos1); if (g) cont[g]++;
+      restantes.splice(restantes.indexOf(esc), 1);
+    }
+    return { titulares, reservas: restantes.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) };
+  }
+
+  /**
+   * @param {object} o
+   * @param {Array}  o.jogadores  presentes: {id, nome, tipo, pos1, pos2, nota, jogaNoGol, jogouUltimo}
+   * @param {Array}  o.goleiros   ids dos goleiros do dia
+   * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'}
+   * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
+   */
+  function sortear(o) {
+    const rng = o.rng || rngPadrao;
+    const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {} };
+    const avisos = [];
+    const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
+    let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
+    if (gks.length > 2) {
+      gks.sort((a, b) => b.nota - a.nota);
+      avisos.push(`Mais de 2 goleiros marcados: ${gks.slice(2).map(j => j.nome).join(", ")} vai para a linha.`);
+      gks = gks.slice(0, 2);
+    }
+    const linha = o.jogadores.filter(j => !gks.includes(j)).sort((a, b) => b.nota - a.nota);
+    const ps = potes(linha, o.potes || 3);
+
+    // busca aleatória respeitando os potes
+    const vistos = new Map();
+    const tentativas = o.tentativas || 3000;
+    for (let t = 0; t < tentativas; t++) {
+      const A = [], B = [];
+      let extraA = rng() < 0.5;
+      for (const pote of ps) {
+        const emb = embaralhar(pote, rng);
+        const meio = Math.floor(emb.length / 2);
+        let paraA = meio;
+        if (emb.length % 2) { if (extraA) paraA++; extraA = !extraA; }
+        A.push(...emb.slice(0, paraA)); B.push(...emb.slice(paraA));
+      }
+      const chave = A.map(j => j.id).sort((x, y) => x - y).join(",");
+      if (vistos.has(chave)) continue;
+      vistos.set(chave, { A, B, c: custo(A, B, ctx) });
+    }
+    const ordenadas = [...vistos.values()].sort((x, y) => x.c - y.c);
+    const melhor = ordenadas[0]?.c ?? 0;
+    const boas = ordenadas.filter(x => x.c <= melhor + 0.6).slice(0, 12);
+    let { A, B } = boas[Math.floor(rng() * boas.length)] || { A: [], B: [] };
+
+    // goleiros: o mais forte vai para o time de linha mais fraco
+    const fA = soma(A, j => j.nota), fB = soma(B, j => j.nota);
+    const gkOrd = gks.slice().sort((a, b) => b.nota - a.nota);
+    let gkA = null, gkB = null;
+    if (gkOrd.length === 2) { if (fA <= fB) [gkA, gkB] = gkOrd; else [gkB, gkA] = gkOrd; }
+    else if (gkOrd.length === 1) { if (fA <= fB) gkA = gkOrd[0]; else gkB = gkOrd[0]; }
+    const semGoleiro = [];
+    if (!gkA) semGoleiro.push(["Azul", A]);
+    if (!gkB) semGoleiro.push(["Verde", B]);
+    for (const [nome, time] of semGoleiro) {
+      const sug = time.filter(j => j.jogaNoGol).map(j => j.nome);
+      avisos.push(`Time ${nome} sem goleiro.${sug.length ? " Sugestão: " + sug.join(" ou ") + "." : " Escolha alguém do time para o gol."}`);
+    }
+
+    const vagas = o.linhaPorTime || 6;
+    const tA = definirTitulares(A, vagas, rng), tB = definirTitulares(B, vagas, rng);
+    for (const r of ctx.regras) {
+      const ladoA = x => A.some(j => j.id === x), ladoB = x => B.some(j => j.id === x);
+      const ambos = (ladoA(r.a) || ladoB(r.a)) && (ladoA(r.b) || ladoB(r.b));
+      if (!ambos) continue;
+      const juntos = (ladoA(r.a) && ladoA(r.b)) || (ladoB(r.a) && ladoB(r.b));
+      if ((r.regra === "nunca_juntos" && juntos) || (r.regra === "sempre_juntos" && !juntos))
+        avisos.push(`Não foi possível respeitar a regra entre ${porId[r.a].nome} e ${porId[r.b].nome}.`);
+    }
+    const montar = (gk, linhaT, tit) => ({
+      goleiro: gk, linha: linhaT, titulares: tit.titulares, reservas: tit.reservas,
+      forca: soma(linhaT, j => j.nota), media: linhaT.length ? soma(linhaT, j => j.nota) / linhaT.length : 0,
+    });
+    return { azul: montar(gkA, A, tA), verde: montar(gkB, B, tB), avisos, custo: boas.length ? melhor : null, combinacoes: vistos.size };
+  }
+
+  /** Para quem chegou atrasado: qual time fica mais equilibrado com ele. */
+  function sugerirTime(jogador, azul, verde, regras = []) {
+    const ctx = { regras, ultimoLado: {} };
+    const cA = custo([...azul, jogador], verde, ctx), cB = custo(azul, [...verde, jogador], ctx);
+    return cA <= cB ? "Azul" : "Verde";
+  }
+
+  const api = { sortear, definirTitulares, sugerirTime, potes, custo };
+  if (typeof globalThis !== "undefined") globalThis.MotorSorteio = api;
+})();

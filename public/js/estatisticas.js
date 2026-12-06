@@ -1,4 +1,5 @@
 /* Estatísticas, rankings e histórico de jogos (portado do site de 2026) */
+let DADOS = null; // resposta bruta de /api/publico/dados (usada também em "Times do dia")
 /* =====================================================================
    Utilidades
    ===================================================================== */
@@ -22,6 +23,7 @@ async function carregar(){
   const resp = await fetch("/api/publico/dados", { cache: "no-store" });
   if (!resp.ok) throw new Error("Não consegui carregar os dados (erro " + resp.status + ").");
   const D = await resp.json();
+  DADOS = D;
   const nomeDe = Object.fromEntries(D.jogadores.map(j => [j.id, j.nome]));
   const tipo = Object.fromEntries(D.jogadores.map(j => [j.nome, j.tipo]));
   const jogoPor = Object.fromEntries(D.jogos.filter(j => j.status === "finalizado").map(j => [j.id, j]));
@@ -262,6 +264,7 @@ async function iniciarEstatisticas(){
     renderKPIs(); renderClassif(); renderCompleto(); renderDestaques(); renderJogos();
     $("#avisos").innerHTML = S.avisos.length ? `<div class="warn"><b>⚠ Conferir nos lançamentos:</b><ul>${S.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>` : "";
     if (!eventosLigados) { ligarEventos(); eventosLigados = true; }
+    if (typeof renderTimesDoDia === "function") renderTimesDoDia();
   } catch (e) {
     console.error(e);
     $("#err").style.display = "block";
