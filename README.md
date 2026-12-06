@@ -19,7 +19,7 @@ Roda de graça na Cloudflare: **Workers** (site + API) e **D1** (banco de dados)
 1. Cloudflare → **Workers & Pages → Create → Import a repository** → escolha `rafawendling/mvmf-app`.
    - Project name: `mvmf` · Build command: *(vazio)* · Deploy command: `npx wrangler deploy`
 2. Depois do primeiro deploy, em **mvmf → Settings → Variables and Secrets**:
-   - `ADMIN_CELULARES` (Text): o seu celular com DDD, só números. Ex.: `51999998888`
+   - `ADMIN_CELULARES` (Secret): o seu celular com DDD, só números. Ex.: `51999998888`
    - `SEGREDO` (Secret): uma frase qualquer, longa, que ninguém saiba
 3. Abra o endereço `https://mvmf.<sua-conta>.workers.dev`, toque em **Entrar**, digite o seu celular,
    escolha o seu nome na lista e crie o seu PIN. Você entra como administrador.

@@ -17,10 +17,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  "vars": {
-    // Celulares de administrador (DDD + número, separados por vírgula). Ex.: "51999998888"
-    "ADMIN_CELULARES": ""
-  },
-  // Segredo usado no PIN: configure em Settings > Variables and Secrets como SEGREDO (tipo Secret)
+  // ADMIN_CELULARES e SEGREDO ficam em Settings > Variables and Secrets (tipo Secret),
+  // para que um novo deploy não apague os valores.
   "observability": { "enabled": true }
 }
