@@ -49,6 +49,9 @@
       if (!a || !b) continue;
       if (r.regra === "nunca_juntos" && a === b) c += 100;
       if (r.regra === "sempre_juntos" && a !== b) c += 100;
+      // preferenciais: seguidas enquanto custarem menos que `pesoPref` de diferença de força
+      if (r.regra === "pref_separados" && a === b) c += ctx.pesoPref;
+      if (r.regra === "pref_juntos" && a !== b) c += ctx.pesoPref;
     }
     // evitar repetir a divisão da semana anterior
     const comLado = [...A, ...B].filter(j => ctx.ultimoLado[j.id]);
@@ -87,12 +90,13 @@
    * @param {object} o
    * @param {Array}  o.jogadores  presentes: {id, nome, tipo, pos1, pos2, nota, jogaNoGol, jogouUltimo}
    * @param {Array}  o.goleiros   ids dos goleiros do dia
-   * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'}
+   * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'|'pref_separados'|'pref_juntos'}
+   * @param {number} o.pesoPref   custo de quebrar uma regra preferencial (padrão 1,5)
    * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
    */
   function sortear(o) {
     const rng = o.rng || rngPadrao;
-    const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {} };
+    const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {}, pesoPref: o.pesoPref ?? 1.5 };
     const avisos = [];
     const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
     let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
@@ -149,6 +153,8 @@
       const juntos = (ladoA(r.a) && ladoA(r.b)) || (ladoB(r.a) && ladoB(r.b));
       if ((r.regra === "nunca_juntos" && juntos) || (r.regra === "sempre_juntos" && !juntos))
         avisos.push(`Não foi possível respeitar a regra entre ${porId[r.a].nome} e ${porId[r.b].nome}.`);
+      if ((r.regra === "pref_separados" && juntos) || (r.regra === "pref_juntos" && !juntos))
+        avisos.push(`${porId[r.a].nome} e ${porId[r.b].nome} ficaram ${juntos ? "juntos" : "separados"} (regra preferencial) para os times ficarem equilibrados.`);
     }
     const montar = (gk, linhaT, tit) => ({
       goleiro: gk, linha: linhaT, titulares: tit.titulares, reservas: tit.reservas,
@@ -158,8 +164,8 @@
   }
 
   /** Para quem chegou atrasado: qual time fica mais equilibrado com ele. */
-  function sugerirTime(jogador, azul, verde, regras = []) {
-    const ctx = { regras, ultimoLado: {} };
+  function sugerirTime(jogador, azul, verde, regras = [], pesoPref = 1.5) {
+    const ctx = { regras, ultimoLado: {}, pesoPref };
     const cA = custo([...azul, jogador], verde, ctx), cB = custo(azul, [...verde, jogador], ctx);
     return cA <= cB ? "Azul" : "Verde";
   }

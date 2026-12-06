@@ -424,7 +424,7 @@ async function adminListarRegras(env) {
   return json({ regras: r.results });
 }
 async function adminCriarRegra(env, b) {
-  const regra = b.regra === "sempre_juntos" ? "sempre_juntos" : "nunca_juntos";
+  const regra = ["nunca_juntos", "sempre_juntos", "pref_separados", "pref_juntos"].includes(b.regra) ? b.regra : "nunca_juntos";
   if (!b.jogador1_id || !b.jogador2_id || +b.jogador1_id === +b.jogador2_id) falha(400, "Escolha dois jogadores diferentes.");
   await env.DB.prepare("INSERT INTO regras_sorteio (jogador1_id, jogador2_id, regra, obs) VALUES (?, ?, ?, ?)")
     .bind(+b.jogador1_id, +b.jogador2_id, regra, b.obs || null).run();

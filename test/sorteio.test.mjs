@@ -82,3 +82,28 @@ test("sugestão para atrasado vai para o time mais fraco", () => {
   const verde = [{ id: 3, nota: 2, pos1: "Ala" }, { id: 4, nota: 2, pos1: "Ala" }];
   assert.equal(M.sugerirTime({ id: 9, nota: 3, pos1: "Ala" }, azul, verde), "Verde");
 });
+
+test("regras preferenciais: seguidas quando não custam equilíbrio", () => {
+  for (let s = 1; s <= 15; s++) {
+    const iguais = elenco(14).map(j => ({ ...j, nota: 3, pos1: "Ala" }));
+    const r = M.sortear({ jogadores: iguais, goleiros: [], rng: rngSemente(s), tentativas: 800,
+      regras: [{ a: 1, b: 2, regra: "pref_juntos" }, { a: 3, b: 4, regra: "pref_separados" }] });
+    const azul = id => r.azul.linha.some(j => j.id === id);
+    assert.equal(azul(1), azul(2), `semente ${s}: 1 e 2 deviam ficar juntos`);
+    assert.notEqual(azul(3), azul(4), `semente ${s}: 3 e 4 deviam ficar separados`);
+    assert.ok(!r.avisos.some(a => a.includes("preferencial")));
+  }
+});
+
+test("regras preferenciais: quebradas quando deixariam os times desequilibrados", () => {
+  const js = [5, 5, 1, 1, 1, 1, 1, 1].map((nota, i) => ({ id: i + 1, nome: "J" + (i + 1), tipo: "Fixo", pos1: "Ala", pos2: null, nota, jogaNoGol: false, jogouUltimo: true }));
+  for (let s = 1; s <= 10; s++) {
+    const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 500, linhaPorTime: 4, regras: [{ a: 1, b: 2, regra: "pref_juntos" }] });
+    const azul = id => r.azul.linha.some(j => j.id === id);
+    assert.notEqual(azul(1), azul(2), `semente ${s}: craques separados para equilibrar`);
+    assert.ok(r.avisos.some(a => a.includes("regra preferencial")));
+  }
+  // a obrigatória continua sendo cumprida mesmo desequilibrando
+  const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(3), tentativas: 500, linhaPorTime: 4, regras: [{ a: 1, b: 2, regra: "sempre_juntos" }] });
+  assert.equal(r.azul.linha.some(j => j.id === 1), r.azul.linha.some(j => j.id === 2));
+});

@@ -150,6 +150,7 @@ const SR = (() => {
       const r = MotorSorteio.sortear({
         jogadores: paraMotor(E.presentes), goleiros: E.goleiros.filter(id => E.presentes.includes(id)),
         regras: B.regras, ultimoLado, potes: B.config.qtd_potes || 3, linhaPorTime: B.config.jogadores_linha || 6,
+        pesoPref: B.config.peso_regra_preferencial ?? 1.5,
       });
       E.times = {};
       for (const [k, nome] of [["azul", "Azul"], ["verde", "Verde"]]) {
@@ -177,7 +178,7 @@ const SR = (() => {
       const azul = paraMotor(Object.keys(E.times).filter(k => E.times[k].time === "Azul" && E.times[k].papel !== "gol").map(Number));
       const verde = paraMotor(Object.keys(E.times).filter(k => E.times[k].time === "Verde" && E.times[k].papel !== "gol").map(Number));
       const [novo] = paraMotor([id]);
-      const sug = MotorSorteio.sugerirTime(novo, azul, verde, B.regras);
+      const sug = MotorSorteio.sugerirTime(novo, azul, verde, B.regras, B.config.peso_regra_preferencial ?? 1.5);
       const time = confirm(`${novo.nome} chegou. Sugestão: time ${sug}.\n\nOK = ${sug} · Cancelar = ${sug === "Azul" ? "Verde" : "Azul"}`) ? sug : (sug === "Azul" ? "Verde" : "Azul");
       E.presentes = [...new Set([...E.presentes, id])];
       E.times[id] = { time, papel: "reserva" };

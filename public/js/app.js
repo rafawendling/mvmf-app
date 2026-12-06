@@ -387,15 +387,17 @@ async function admRegras(c) {
   const [{ regras }, { jogadores }] = await Promise.all([API("GET", "/api/admin/regras"), API("GET", "/api/admin/jogadores")]);
   const opts = jogadores.filter(j => j.ativo).map(j => `<option value="${j.id}">${esc(j.nome)}</option>`).join("");
   c.innerHTML = `<div class="card">
-    <p class="note">Regras que o sorteio dos times vai respeitar.</p>
+    <p class="note">Regras que o sorteio dos times vai respeitar.<br>
+      <b>Nunca / sempre</b>: obrigatórias — só são quebradas se for impossível cumprir (aparece um aviso).<br>
+      <b>Preferencialmente</b>: o sorteio segue a regra, mas abre mão dela quando cumpri-la deixaria os times desequilibrados (aparece um aviso).</p>
     <div class="form-grid">
       <label class="campo"><span>Jogador 1</span><select id="rg-1">${opts}</select></label>
       <label class="campo"><span>Jogador 2</span><select id="rg-2">${opts}</select></label>
-      <label class="campo"><span>Regra</span><select id="rg-r"><option value="nunca_juntos">Nunca juntos</option><option value="sempre_juntos">Sempre juntos</option></select></label>
+      <label class="campo"><span>Regra</span><select id="rg-r"><option value="nunca_juntos">Nunca juntos</option><option value="sempre_juntos">Sempre juntos</option><option value="pref_separados">Preferencialmente separados</option><option value="pref_juntos">Preferencialmente juntos</option></select></label>
       <button class="btn ok" onclick="admCriarRegra()">Adicionar</button>
     </div><div id="rg-msg"></div>
     <div class="tbl" style="margin-top:14px"><table class="lista-adm"><thead><tr><th>Jogadores</th><th>Regra</th><th></th></tr></thead><tbody>
-      ${regras.map(r => `<tr><td><b>${esc(r.jogador1)}</b> e <b>${esc(r.jogador2)}</b></td><td>${r.regra === "nunca_juntos" ? "Nunca juntos" : "Sempre juntos"}</td>
+      ${regras.map(r => `<tr><td><b>${esc(r.jogador1)}</b> e <b>${esc(r.jogador2)}</b></td><td>${({ nunca_juntos: "Nunca juntos", sempre_juntos: "Sempre juntos", pref_separados: "Preferencialmente separados", pref_juntos: "Preferencialmente juntos" })[r.regra]}</td>
         <td class="acoes"><button class="btn perigo peq" onclick="admExcluirRegra(${r.id})">Excluir</button></td></tr>`).join("") || `<tr><td colspan="3" class="note">Nenhuma regra.</td></tr>`}
     </tbody></table></div></div>`;
 }
