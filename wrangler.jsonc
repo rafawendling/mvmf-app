@@ -3,6 +3,7 @@
   "name": "mvmf-app",
   "workers_dev": true,
   "preview_urls": false,
+  "keep_vars": true,
   "main": "src/index.js",
   "compatibility_date": "2025-09-01",
   "assets": {
