@@ -141,7 +141,8 @@ async function rotear(req, env, url) {
     if (rec === "log" && m === "GET") return adminLog(env);
     if (rec === "votacoes" && m === "GET") return adminVotacoes(env);
     if (rec === "votacoes" && m === "POST" && id && acao) return adminAcaoVotacao(env, +id, acao);
-    if (rec === "ciclos" && m === "POST" && !id) return adminAbrirCiclo(env);
+    if (rec === "ciclos" && m === "POST" && !id) return adminAbrirCiclo(env, await req.json().catch(() => ({})));
+    if (rec === "ciclos" && m === "POST" && id && acao === "prazo") return adminPrazoCiclo(env, +id, await corpo(req));
     if (rec === "ciclos" && m === "POST" && id && acao === "encerrar") return adminEncerrarCiclo(env, +id);
     if (rec === "fotos" && m === "PUT" && id) return adminSalvarFoto(env, +id, await corpo(req));
     if (rec === "fotos" && m === "DELETE" && id) return adminExcluirFoto(env, +id);
@@ -692,11 +693,29 @@ async function adminAcaoVotacao(env, jogoId, acao) {
   return json({ ok: true, votacao_ate: ate });
 }
 
-async function adminAbrirCiclo(env) {
+const SEM_PRAZO = "9999-12-31T23:59:59.000Z";
+/** Prazo escolhido pelo administrador: {fim: ISO} ou {semPrazo: true}; sem nada, usa ciclo_prazo_dias. */
+async function prazoCiclo(env, b) {
+  if (b && b.semPrazo) return SEM_PRAZO;
+  if (b && b.fim) {
+    const d = new Date(b.fim);
+    if (isNaN(d)) falha(400, "Data inválida.");
+    if (d.getTime() <= Date.now()) falha(400, "O prazo precisa ser depois de agora.");
+    return d.toISOString();
+  }
   const cfg = await lerConfigObj(env);
+  return new Date(Date.now() + (cfg.ciclo_prazo_dias || 7) * 86400000).toISOString();
+}
+async function adminPrazoCiclo(env, id, b) {
+  const fim = await prazoCiclo(env, b);
+  const r = await env.DB.prepare("UPDATE ciclos_atributos SET fim = ? WHERE id = ? AND status = 'aberto'").bind(fim, id).run();
+  if (!r.meta.changes) falha(404, "Avaliação aberta não encontrada.");
+  return json({ ok: true, fim });
+}
+async function adminAbrirCiclo(env, b) {
   const aberto = await env.DB.prepare("SELECT id FROM ciclos_atributos WHERE status = 'aberto' AND fim > ?").bind(agora()).first();
   if (aberto) falha(409, "Já existe uma avaliação de atributos aberta.");
-  const fim = new Date(Date.now() + (cfg.ciclo_prazo_dias || 7) * 86400000).toISOString();
+  const fim = await prazoCiclo(env, b);
   await env.DB.batch([
     env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado' WHERE status = 'aberto'"),
     env.DB.prepare("INSERT INTO ciclos_atributos (inicio, fim, status) VALUES (?, ?, 'aberto')").bind(agora(), fim),

@@ -252,12 +252,15 @@ async function admVotacoes(c) {
     </tbody></table></div></div>
   <div class="card"><h3>Avaliação de atributos</h3>
     <p class="note">Os fixos avaliam os 6 atributos de cada jogador (1 a 5). O resultado vira os atributos do card e entra na nota geral quando a avaliação encerra.
-      Fica aberta ${v.config.ciclo_prazo_dias} dias; a ideia é repetir a cada ${v.config.revisao_atributos_meses} meses.</p>
-    ${ciclo ? `<p><b>${ciclo.situacao === "aberto" ? "Aberta" : "Última"}:</b> ${fmt(ciclo.inicio)} a ${fmt(ciclo.fim)} · ${ciclo.votantes} votante(s) · ${ciclo.avaliacoes} avaliações de jogador</p>
+      Você escolhe até quando fica aberta (ou deixa sem prazo e encerra quando quiser); a ideia é repetir a cada ${v.config.revisao_atributos_meses} meses.</p>
+    ${ciclo ? `<p><b>${ciclo.situacao === "aberto" ? "Aberta" : "Última"}:</b> ${fmt(ciclo.inicio)} a ${ciclo.fim.startsWith("9999") ? "quando você encerrar" : fmt(ciclo.fim)} · ${ciclo.votantes} votante(s) · ${ciclo.avaliacoes} avaliações de jogador</p>
       ${ciclo.situacao === "aberto" ? `<p class="note">Ainda não avaliaram ninguém: ${esc(ciclo.faltam.join(", ")) || "todos já começaram 🎉"}</p>` : ""}` : `<p class="note">Nenhuma avaliação feita ainda. A primeira define o ponto de partida dos cards.</p>`}
     ${ciclo && ciclo.situacao === "aberto"
-      ? `<button class="btn sec" onclick="admCiclo('encerrar', ${ciclo.id})">Encerrar avaliação agora</button> <button class="btn sec" onclick="admAvisoCiclo('${ciclo.fim}')">📋 Aviso para o WhatsApp</button>`
-      : `<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}
+      ? `${campoPrazo(ciclo.fim)}
+         <button class="btn sec" onclick="admCiclo('prazo', ${ciclo.id})">Mudar prazo</button>
+         <button class="btn sec" onclick="admCiclo('encerrar', ${ciclo.id})">Encerrar avaliação agora</button>
+         <button class="btn sec" onclick="admAvisoCiclo('${ciclo.fim}')">📋 Aviso para o WhatsApp</button>`
+      : `${campoPrazo(null)}<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}
     <div id="vt-adm-msg"></div></div>`;
 }
 async function admCardConvidado(id, on) {
@@ -268,9 +271,26 @@ async function admVotacao(id, acao) {
   if (acao === "encerrar" && !confirm("Encerrar a votação agora? As notas passam a contar e ninguém mais vota neste jogo.")) return;
   try { await API("POST", `/api/admin/votacoes/${id}/${acao}`); CARDS.dados = null; renderAdmin("votacoes"); } catch (e) { alert(e.message); }
 }
+function campoPrazo(fimAtual) {
+  const sem = fimAtual && fimAtual.startsWith("9999");
+  let dia = "";
+  if (fimAtual && !sem) { const d = new Date(fimAtual); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); dia = d.toISOString().slice(0, 10); }
+  if (!fimAtual) { const d = new Date(Date.now() + 7 * 86400000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); dia = d.toISOString().slice(0, 10); }
+  return `<div class="form-grid" style="margin:8px 0">
+    <label class="campo"><span>Aberta até (fim do dia)</span><input type="date" id="ci-fim" value="${dia}" ${sem ? "disabled" : ""}></label>
+    <label class="campo"><span>&nbsp;</span><span class="chk"><input type="checkbox" id="ci-sem" ${sem ? "checked" : ""} onchange="$('#ci-fim').disabled=this.checked"> Sem prazo — eu encerro quando quiser</span></label></div>`;
+}
+function prazoEscolhido() {
+  if ($("#ci-sem").checked) return { semPrazo: true };
+  const v = $("#ci-fim").value;
+  if (!v) throw new Error("Escolha a data ou marque “sem prazo”.");
+  const [y, m, d] = v.split("-").map(Number);
+  return { fim: new Date(y, m - 1, d, 23, 59, 0).toISOString() };
+}
 async function admCiclo(acao, id) {
   try {
-    if (acao === "abrir") { if (!confirm("Abrir a avaliação de atributos para todos os fixos?")) return; await API("POST", "/api/admin/ciclos"); }
+    if (acao === "abrir") { const p = prazoEscolhido(); if (!confirm("Abrir a avaliação de atributos para todos os fixos?")) return; await API("POST", "/api/admin/ciclos", p); }
+    else if (acao === "prazo") { await API("POST", `/api/admin/ciclos/${id}/prazo`, prazoEscolhido()); }
     else { if (!confirm("Encerrar a avaliação agora? Os atributos passam a valer nos cards.")) return; await API("POST", `/api/admin/ciclos/${id}/encerrar`); }
     CARDS.dados = null; renderAdmin("votacoes");
   } catch (e) { $("#vt-adm-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
@@ -281,7 +301,7 @@ function admAvisoWhats(data, ate) {
   copiarTexto(`🗳️ *Votação do jogo de ${d} aberta!*\nQuem jogou dá nota de 1 a 5 para os outros (anônimo).\nVale até ${f}.\n👉 ${location.origin}/#votar`);
 }
 function admAvisoCiclo(ate) {
-  const f = new Date(ate).toLocaleString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const f = ate.startsWith("9999") ? "o fim da avaliação (vou avisar)" : new Date(ate).toLocaleString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   copiarTexto(`🃏 *Avaliação de atributos aberta!*\nAvalie Finalização, Passe, Drible, Defesa, Velocidade e Físico (goleiros têm os deles) de quem você conhece, de 1 a 5. É anônimo e vira o card de cada um.\nVale até ${f}.\n👉 ${location.origin}/#votar`);
 }
 

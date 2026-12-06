@@ -130,8 +130,15 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   assert.equal(r.corpo.craque, null, "craque exige 3 votos");
 
   // ciclo de atributos
-  r = await chamar("POST", "/api/admin/ciclos", null, ckAdm);
+  r = await chamar("POST", "/api/admin/ciclos", { fim: "2020-01-01T00:00:00Z" }, ckAdm);
+  assert.equal(r.status, 400, "prazo no passado");
+  r = await chamar("POST", "/api/admin/ciclos", { semPrazo: true }, ckAdm);
   assert.equal(r.status, 200);
+  assert.ok(r.corpo.fim.startsWith("9999"));
+  const fimNovo = new Date(Date.now() + 3 * 86400000).toISOString();
+  const idCiclo = (await chamar("GET", "/api/admin/votacoes", null, ckAdm)).corpo.ciclos[0].id;
+  r = await chamar("POST", `/api/admin/ciclos/${idCiclo}/prazo`, { fim: fimNovo }, ckAdm);
+  assert.equal(r.corpo.fim, fimNovo);
   r = await chamar("POST", "/api/admin/ciclos", null, ckAdm);
   assert.equal(r.status, 409);
   r = await chamar("GET", "/api/votacao", null, jair.ck);

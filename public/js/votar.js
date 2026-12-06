@@ -74,7 +74,7 @@ function renderCiclo(c) {
       </div><div id="vt-aval-msg"></div></div>`;
   }
   return `<div class="card"><h3>Avaliação de atributos</h3>
-    <p class="note">Avalie os atributos dos jogadores que você conhece (de 1 a 5). Eles formam os cards. Aberta até ${fmtDataHora(c.fim)}. Anônimo.
+    <p class="note">Avalie os atributos dos jogadores que você conhece (de 1 a 5). Eles formam os cards. ${c.fim.startsWith("9999") ? "Aberta até o administrador encerrar" : `Aberta até ${fmtDataHora(c.fim)}`}. Anônimo.
       Você avaliou <b>${feitos}</b> de ${c.jogadores.length}.</p>
     <div class="barra"><i style="width:${Math.round(100 * feitos / c.jogadores.length)}%"></i></div>
     <div class="vt-lista">${c.jogadores.map(j => `<button class="vt-jog ${j.minhas ? "ok" : ""}" onclick="abrirAval(${j.id})">
