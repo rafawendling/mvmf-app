@@ -351,3 +351,10 @@ ul.tl .num{color:var(--muted);font-weight:500}
 .cd-selo{top:236px}
 .cd-face.vs{gap:6px}.vs .cd-graf{margin-top:-2px}
 .pe-sel{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:#fff}.pe-sel.salvo{border-color:var(--verde);background:#eef7ec}
+/* virar o card: não depende só de backface-visibility (o Safari do iPhone mostra a frente espelhada) */
+.cd-giro{-webkit-transform-style:preserve-3d}
+.cd .cd-frente{visibility:visible;transition:visibility 0s linear .3s}
+.cd .cd-verso{visibility:hidden;transition:visibility 0s linear .3s}
+.cd.virado .cd-frente{visibility:hidden}
+.cd.virado .cd-verso{visibility:visible}
+.cd-frente .cd-foto{left:43px;transform:none}
