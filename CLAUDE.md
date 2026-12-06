@@ -15,4 +15,8 @@
   - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária), podem mudar.
   - `joga_no_gol`: jogador de linha que às vezes vai para o gol (ex.: Gabriel). O goleiro de cada jogo é definido no dia.
   - Sorteio: 3 potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos".
+- Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
+  votos de 1 a 5 viram 40 a 99; nota só conta com `votos_min` votos; nota inicial do admin (`nota_ajuste`) é só o ponto de partida.
+  O sorteio usa a nota geral convertida para 1–5. Cards só aparecem para todos com `cards_publicos = 1`.
+- Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

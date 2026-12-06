@@ -13,7 +13,7 @@ const SR = (() => {
   const n1 = x => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
 
   function mediaNotas(ids) {
-    const ns = ids.map(jog).filter(j => j && j.nota_ajuste != null).map(j => j.nota_ajuste);
+    const ns = ids.map(jog).filter(j => j && j.nota_sorteio != null).map(j => j.nota_sorteio);
     return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : 3;
   }
   function paraMotor(ids) {
@@ -21,7 +21,7 @@ const SR = (() => {
     const jogou = new Set(B.anterior.map(p => p.jogador_id));
     return ids.map(jog).filter(Boolean).map(j => ({
       id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria,
-      nota: j.nota_ajuste ?? media, semNota: j.nota_ajuste == null, jogaNoGol: !!j.joga_no_gol, jogouUltimo: jogou.has(j.id),
+      nota: j.nota_sorteio ?? media, semNota: j.nota_sorteio == null, jogaNoGol: !!j.joga_no_gol, jogouUltimo: jogou.has(j.id),
     }));
   }
 
@@ -33,7 +33,7 @@ const SR = (() => {
   function renderPresenca(msg = "") {
     const pres = new Set(E.presentes), gks = new Set(E.goleiros);
     const linha = E.presentes.filter(id => !gks.has(id)).length;
-    const semNota = E.presentes.map(jog).filter(j => j && j.nota_ajuste == null);
+    const semNota = E.presentes.map(jog).filter(j => j && j.nota_sorteio == null);
     const linhaItem = j => `<label class="pres ${pres.has(j.id) ? "on" : ""}">
         <input type="checkbox" ${pres.has(j.id) ? "checked" : ""} onchange="SR.presenca(${j.id}, this.checked)">
         <span class="nm ${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span>
@@ -53,7 +53,7 @@ const SR = (() => {
       <button class="btn sec peq" onclick="SR.marcarUltimo()">Marcar quem jogou o último jogo</button>
       <button class="btn sec peq" onclick="SR.limparPresenca()">Desmarcar todos</button>
       ${grupo("Fixos", fixos)}${grupo("Convidados", conv)}
-      ${semNota.length ? `<div class="msg info">Sem nota (entram com a média dos presentes, ${n1(mediaNotas(E.presentes))}): ${semNota.map(j => esc(j.nome)).join(", ")}. Ajuste em Administração → Notas.</div>` : ""}
+      ${semNota.length ? `<div class="msg info">Sem nota (entram com a média dos presentes, ${n1(mediaNotas(E.presentes))}): ${semNota.map(j => esc(j.nome)).join(", ")}. Dê uma nota inicial em Administração → Notas.</div>` : ""}
       <button class="btn ok" style="margin-top:14px;width:100%" onclick="SR.sortear()" ${E.presentes.length < 4 ? "disabled" : ""}>🎲 Sortear times</button>
       <div>${msg}</div>
     </div>`;
@@ -67,7 +67,7 @@ const SR = (() => {
   }
   function forca(nome) {
     const t = timeLista(nome), media = mediaNotas(E.presentes);
-    const linha = [...t.titulares, ...t.reservas], nota = j => j.nota_ajuste ?? media;
+    const linha = [...t.titulares, ...t.reservas], nota = j => j.nota_sorteio ?? media;
     const somaL = linha.reduce((s, j) => s + nota(j), 0);
     return { linha: linha.length, soma: somaL, media: linha.length ? somaL / linha.length : 0, gol: t.gol.length ? nota(t.gol[0]) : null };
   }
@@ -75,7 +75,7 @@ const SR = (() => {
     const t = timeLista(nome), f = forca(nome), k = nome.toLowerCase(), media = mediaNotas(E.presentes);
     const cab = (papel, txt) => `<button class="papel ${E.sel != null ? "alvo" : ""}" onclick="SR.mover('${nome}','${papel}')">${txt}${E.sel != null ? " ← mover para cá" : ""}</button>`;
     const item = j => `<button class="sj ${E.sel === j.id ? "sel" : ""} ${j.tipo === "Convidado" ? "conv" : ""}" onclick="SR.tocar(${j.id})">
-        <span>${esc(j.nome)}</span><small>${ABREV[j.pos_principal] || ""}${j.nota_ajuste == null ? " · média" : ""} · ${n1(j.nota_ajuste ?? media)}</small></button>`;
+        <span>${esc(j.nome)}</span><small>${ABREV[j.pos_principal] || ""}${j.nota_sorteio == null ? " · média" : ""} · ${n1(j.nota_sorteio ?? media)}</small></button>`;
     return `<div class="card time-card ${k}">
       <h3>${nome} <small>força ${n1(f.soma)} · média ${n1(f.media)}</small></h3>
       ${cab("gol", "🧤 Goleiro")}${t.gol.map(item).join("") || '<div class="vazio">Sem goleiro: toque em um jogador e depois em “🧤 Goleiro”.</div>'}

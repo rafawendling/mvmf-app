@@ -1,3 +1,5 @@
+import { calcularNotas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
+
 /**
  * MVMF — Worker da Cloudflare (API + arquivos do app)
  *
@@ -100,6 +102,15 @@ async function rotear(req, env, url) {
     const u = await usuarioDaSessao(req, env);
     return json(u ? { id: u.id, nome: u.nome, tipo: u.tipo, papel: u.papel } : { id: null });
   }
+  if (m === "GET" && seg[1] === "foto" && seg[2]) return lerFoto(env, +seg[2]);
+  if (m === "GET" && p === "/api/cards") return cards(req, env);
+  if (seg[1] === "votacao") {
+    const u = await usuarioDaSessao(req, env);
+    if (!u) falha(401, "Entre no app para votar.");
+    if (m === "GET" && !seg[2]) return minhaVotacao(env, u);
+    if (m === "PUT" && seg[2] === "jogo" && seg[3]) return votarJogo(env, u, +seg[3], await corpo(req));
+    if (m === "PUT" && seg[2] === "atributos" && seg[3]) return votarAtributos(env, u, +seg[3], await corpo(req));
+  }
   if (seg[1] === "auth" && m === "POST") {
     const acao = seg[2];
     if (acao === "celular") return authCelular(req, env);
@@ -127,6 +138,12 @@ async function rotear(req, env, url) {
     if (rec === "regras" && m === "POST") return adminCriarRegra(env, await corpo(req));
     if (rec === "regras" && m === "DELETE" && id) return adminExcluirRegra(env, +id);
     if (rec === "log" && m === "GET") return adminLog(env);
+    if (rec === "votacoes" && m === "GET") return adminVotacoes(env);
+    if (rec === "votacoes" && m === "POST" && id && acao) return adminAcaoVotacao(env, +id, acao);
+    if (rec === "ciclos" && m === "POST" && !id) return adminAbrirCiclo(env);
+    if (rec === "ciclos" && m === "POST" && id && acao === "encerrar") return adminEncerrarCiclo(env, +id);
+    if (rec === "fotos" && m === "PUT" && id) return adminSalvarFoto(env, +id, await corpo(req));
+    if (rec === "fotos" && m === "DELETE" && id) return adminExcluirFoto(env, +id);
   }
   falha(404, "Rota não encontrada.");
 }
@@ -366,6 +383,7 @@ async function adminSalvarJogo(env, data, b) {
          FROM json_each(?2)`
     ).bind(data, JSON.stringify(parts)),
   ]);
+  if (status === "finalizado") await abrirVotacaoAuto(env, data);
   const placar = t => parts.filter(x => x.time === t).reduce((s, x) => s + x.gols, 0) + parts.filter(x => x.time !== t).reduce((s, x) => s + x.gc, 0);
   return json({ ok: true, status, jogadores: parts.length, azul: placar("Azul"), verde: placar("Verde") });
 }
@@ -435,8 +453,249 @@ async function adminDadosSorteio(env, data) {
     ).bind(dia),
   ]);
   const atual = await env.DB.prepare("SELECT id, status FROM jogos WHERE data = ?").bind(dia).first();
+  const notas = new Map((await notasAtuais(env)).jogadores.map(n => [n.id, n]));
+  for (const j of jog.results) {
+    const n = notas.get(j.id);
+    j.overall = n?.overall ?? null;
+    j.nota_sorteio = n?.overall != null ? Math.round(para5(n.overall) * 100) / 100 : (j.nota_ajuste ?? null);
+  }
   return json({
     data: dia, jogadores: jog.results, regras: regras.results, anterior: ant.results, jogoNaData: atual,
     config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
   });
+}
+
+/* ------------------------------------------------------------------ nota geral */
+async function lerConfigObj(env) {
+  const r = await env.DB.prepare("SELECT chave, valor FROM config").all();
+  return Object.fromEntries(r.results.map(c => [c.chave, Number(c.valor)]));
+}
+
+/** Lê tudo do banco e calcula a nota geral de cada jogador (só com votações já encerradas). */
+async function notasAtuais(env) {
+  const agoraIso = agora();
+  const [jog, jogos, part, votos, ciclo, cfg] = await env.DB.batch([
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, nota_ajuste, foto, ativo FROM jogadores"),
+    env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'finalizado' ORDER BY data"),
+    env.DB.prepare("SELECT p.jogo_id, p.jogador_id, p.time, p.goleiro, p.gols, p.gols_contra FROM participacoes p JOIN jogos j ON j.id = p.jogo_id WHERE j.status = 'finalizado'"),
+    env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agoraIso),
+    env.DB.prepare(
+      `SELECT a.avaliado_id, a.atributo, a.nota FROM avaliacoes_atributos a
+        WHERE a.ciclo_id = (SELECT id FROM ciclos_atributos WHERE status = 'fechado' OR fim <= ?1 ORDER BY fim DESC LIMIT 1)`
+    ).bind(agoraIso),
+    env.DB.prepare("SELECT chave, valor FROM config"),
+  ]);
+  const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
+  const r = calcularNotas({ jogadores: jog.results, jogos: jogos.results, participacoes: part.results, votos: votos.results, atributos: ciclo.results, config });
+  r.config = config; r.cadastro = jog.results;
+  return r;
+}
+
+async function cards(req, env) {
+  const u = await usuarioDaSessao(req, env);
+  const adm = u && u.papel === "admin";
+  const n = await notasAtuais(env);
+  if (!n.config.cards_publicos && !adm) return json({ publico: false });
+  const cad = new Map(n.cadastro.map(j => [j.id, j]));
+  const lista = n.jogadores.filter(x => cad.get(x.id).ativo).map(x => {
+    const j = cad.get(x.id);
+    const c = { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, foto: j.foto,
+      goleiro: j.pos_principal === "Goleiro", overall: x.overall, faixa: x.faixa, atributos: x.atributos,
+      votantesAtributos: x.votantesAtributos,
+      rodadas: x.rodadas.map(r => ({ data: r.data, media: Math.round(r.media * 10) / 10, time: r.time, resultado: r.resultado, placar: r.placar })),
+      serie: x.serie, craque: n.craque?.jogador_id === j.id };
+    if (adm) c.partes = x.partes;
+    return c;
+  });
+  return json({
+    publico: !!n.config.cards_publicos, cards: lista, craque: n.craque,
+    faixas: { prata: n.config.faixa_prata ?? 65, ouro: n.config.faixa_ouro ?? 75, destaque: n.config.faixa_destaque ?? 85 },
+    siglas: { linha: ATRIBUTOS_LINHA, gol: ATRIBUTOS_GOL },
+  });
+}
+
+/* ------------------------------------------------------------------ fotos */
+async function lerFoto(env, id) {
+  const f = await env.DB.prepare("SELECT mime, dados FROM fotos WHERE jogador_id = ?").bind(id).first();
+  if (!f) return new Response("Sem foto", { status: 404 });
+  const bin = Uint8Array.from(atob(f.dados), c => c.charCodeAt(0));
+  return new Response(bin, { headers: { "content-type": f.mime, "cache-control": "public, max-age=31536000, immutable" } });
+}
+async function adminSalvarFoto(env, id, b) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.dados || ""));
+  if (!m) falha(400, "Imagem inválida.");
+  if (m[2].length > 400000) falha(400, "Imagem grande demais.");
+  const ts = Date.now();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO fotos (jogador_id, mime, dados, atualizado_em) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(jogador_id) DO UPDATE SET mime = ?2, dados = ?3, atualizado_em = ?4`
+    ).bind(id, m[1], m[2], agora()),
+    env.DB.prepare("UPDATE jogadores SET foto = ? WHERE id = ?").bind(`/api/foto/${id}?v=${ts}`, id),
+  ]);
+  return json({ ok: true, foto: `/api/foto/${id}?v=${ts}` });
+}
+async function adminExcluirFoto(env, id) {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM fotos WHERE jogador_id = ?").bind(id),
+    env.DB.prepare("UPDATE jogadores SET foto = NULL WHERE id = ?").bind(id),
+  ]);
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ votação depois do jogo */
+async function abrirVotacaoAuto(env, data) {
+  const cfg = await lerConfigObj(env);
+  if (!cfg.votacao_automatica) return;
+  const limite = new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10);
+  if (data < limite) return; // jogo antigo lançado agora: não abre sozinho
+  const ate = new Date(Date.now() + (cfg.votacao_prazo_horas || 48) * 3600000).toISOString();
+  await env.DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE data = ? AND votacao_ate IS NULL").bind(ate, data).run();
+}
+
+async function minhaVotacao(env, u) {
+  const agoraIso = agora();
+  const [jogos, ciclo] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT j.id, j.data, j.votacao_ate FROM jogos j JOIN participacoes p ON p.jogo_id = j.id AND p.jogador_id = ?1
+        WHERE j.status = 'finalizado' AND j.votacao_ate > ?2 ORDER BY j.data`
+    ).bind(u.id, agoraIso),
+    env.DB.prepare("SELECT id, inicio, fim FROM ciclos_atributos WHERE status = 'aberto' AND fim > ? ORDER BY id DESC LIMIT 1").bind(agoraIso),
+  ]);
+  const podeVotar = u.tipo === "Fixo";
+  const out = { podeVotar, jogos: [], ciclo: null };
+  if (!podeVotar) return json(out);
+  for (const jg of jogos.results) {
+    const [ps, meus] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT j.id, j.nome, j.tipo, j.foto, j.pos_principal, p.time, p.goleiro, p.gols FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id
+          WHERE p.jogo_id = ? AND p.jogador_id <> ? ORDER BY p.time, p.goleiro DESC, j.nome`
+      ).bind(jg.id, u.id),
+      env.DB.prepare("SELECT avaliado_id, nota FROM votos WHERE jogo_id = ? AND votante_id = ?").bind(jg.id, u.id),
+    ]);
+    const m = Object.fromEntries(meus.results.map(v => [v.avaliado_id, v.nota]));
+    out.jogos.push({ ...jg, jogadores: ps.results.map(p => ({ ...p, minha: m[p.id] ?? null })) });
+  }
+  const c = ciclo.results[0];
+  if (c) {
+    const [jog, minhas] = await env.DB.batch([
+      env.DB.prepare("SELECT id, nome, tipo, foto, pos_principal, pos_secundaria FROM jogadores WHERE ativo = 1 AND id <> ? ORDER BY nome").bind(u.id),
+      env.DB.prepare("SELECT avaliado_id, atributo, nota FROM avaliacoes_atributos WHERE ciclo_id = ? AND votante_id = ?").bind(c.id, u.id),
+    ]);
+    const m = {};
+    for (const a of minhas.results) (m[a.avaliado_id] ||= {})[a.atributo] = a.nota;
+    out.ciclo = { ...c, jogadores: jog.results.map(j => ({ ...j, atributos: atributosDe(j), minhas: m[j.id] || null })) };
+  }
+  return json(out);
+}
+
+async function votarJogo(env, u, jogoId, b) {
+  if (u.tipo !== "Fixo") falha(403, "Só jogadores fixos votam.");
+  const [jg, ps] = await env.DB.batch([
+    env.DB.prepare("SELECT id, votacao_ate FROM jogos WHERE id = ? AND status = 'finalizado'").bind(jogoId),
+    env.DB.prepare("SELECT jogador_id FROM participacoes WHERE jogo_id = ?").bind(jogoId),
+  ]);
+  const jogo = jg.results[0];
+  if (!jogo || !jogo.votacao_ate || jogo.votacao_ate <= agora()) falha(400, "A votação deste jogo está encerrada.");
+  const ids = new Set(ps.results.map(p => p.jogador_id));
+  if (!ids.has(u.id)) falha(403, "Só vota quem jogou.");
+  const notas = (b.notas || []).filter(x => x.nota != null && x.nota !== "").map(x => ({ id: +x.id, nota: +x.nota }));
+  for (const x of notas) {
+    if (x.id === u.id) falha(400, "Ninguém vota em si mesmo.");
+    if (!ids.has(x.id)) falha(400, "Só dá para votar em quem jogou.");
+    if (!Number.isInteger(x.nota) || x.nota < 1 || x.nota > 5) falha(400, "As notas vão de 1 a 5.");
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM votos WHERE jogo_id = ? AND votante_id = ?").bind(jogoId, u.id),
+    env.DB.prepare(
+      `INSERT INTO votos (jogo_id, votante_id, avaliado_id, nota, criado_em)
+       SELECT ?1, ?2, CAST(value->>'id' AS INTEGER), CAST(value->>'nota' AS INTEGER), ?3 FROM json_each(?4)`
+    ).bind(jogoId, u.id, agora(), JSON.stringify(notas)),
+  ]);
+  return json({ ok: true, votos: notas.length });
+}
+
+async function votarAtributos(env, u, avaliadoId, b) {
+  if (u.tipo !== "Fixo") falha(403, "Só jogadores fixos avaliam.");
+  if (avaliadoId === u.id) falha(400, "Ninguém avalia a si mesmo.");
+  const [ciclo, jog] = await env.DB.batch([
+    env.DB.prepare("SELECT id FROM ciclos_atributos WHERE status = 'aberto' AND fim > ? ORDER BY id DESC LIMIT 1").bind(agora()),
+    env.DB.prepare("SELECT id, pos_principal FROM jogadores WHERE id = ? AND ativo = 1").bind(avaliadoId),
+  ]);
+  const c = ciclo.results[0], j = jog.results[0];
+  if (!c) falha(400, "Não há avaliação de atributos aberta.");
+  if (!j) falha(404, "Jogador não encontrado.");
+  const validos = new Set(atributosDe(j).map(a => a[0]));
+  const itens = Object.entries(b.notas || {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => ({ a: k, nota: +v }));
+  for (const x of itens) {
+    if (!validos.has(x.a)) falha(400, `Atributo inválido: ${x.a}`);
+    if (!Number.isInteger(x.nota) || x.nota < 1 || x.nota > 5) falha(400, "As notas vão de 1 a 5.");
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM avaliacoes_atributos WHERE ciclo_id = ? AND votante_id = ? AND avaliado_id = ?").bind(c.id, u.id, avaliadoId),
+    env.DB.prepare(
+      `INSERT INTO avaliacoes_atributos (ciclo_id, votante_id, avaliado_id, atributo, nota)
+       SELECT ?1, ?2, ?3, value->>'a', CAST(value->>'nota' AS INTEGER) FROM json_each(?4)`
+    ).bind(c.id, u.id, avaliadoId, JSON.stringify(itens)),
+  ]);
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ admin: votações e ciclos */
+async function adminVotacoes(env) {
+  const agoraIso = agora();
+  const [jogos, ciclos, cfg] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT j.id, j.data, j.votacao_ate,
+              (SELECT COUNT(*) FROM participacoes p JOIN jogadores x ON x.id = p.jogador_id WHERE p.jogo_id = j.id AND x.tipo = 'Fixo') AS eleitores,
+              (SELECT COUNT(DISTINCT votante_id) FROM votos v WHERE v.jogo_id = j.id) AS votaram,
+              (SELECT json_group_array(x.nome) FROM participacoes p JOIN jogadores x ON x.id = p.jogador_id
+                 WHERE p.jogo_id = j.id AND x.tipo = 'Fixo' AND p.jogador_id NOT IN (SELECT votante_id FROM votos v WHERE v.jogo_id = j.id)) AS faltam
+         FROM jogos j WHERE j.status = 'finalizado' ORDER BY j.data DESC LIMIT 6`
+    ),
+    env.DB.prepare(
+      `SELECT c.id, c.inicio, c.fim, c.status,
+              (SELECT COUNT(DISTINCT votante_id) FROM avaliacoes_atributos a WHERE a.ciclo_id = c.id) AS votantes,
+              (SELECT COUNT(DISTINCT votante_id || ':' || avaliado_id) FROM avaliacoes_atributos a WHERE a.ciclo_id = c.id) AS avaliacoes,
+              (SELECT json_group_array(nome) FROM (SELECT x.nome, COUNT(DISTINCT a.avaliado_id) AS n FROM jogadores x
+                  LEFT JOIN avaliacoes_atributos a ON a.votante_id = x.id AND a.ciclo_id = c.id
+                 WHERE x.tipo = 'Fixo' AND x.ativo = 1 GROUP BY x.id HAVING n = 0 ORDER BY x.nome)) AS faltam
+         FROM ciclos_atributos c ORDER BY c.id DESC LIMIT 3`
+    ),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('votacao_prazo_horas','ciclo_prazo_dias','revisao_atributos_meses')"),
+  ]);
+  const st = ate => (!ate ? "sem" : ate > agoraIso ? "aberta" : "encerrada");
+  return json({
+    agora: agoraIso,
+    jogos: jogos.results.map(j => ({ ...j, situacao: st(j.votacao_ate), faltam: JSON.parse(j.faltam || "[]") })),
+    ciclos: ciclos.results.map(c => ({ ...c, situacao: c.status === "aberto" && c.fim > agoraIso ? "aberto" : "encerrado", faltam: JSON.parse(c.faltam || "[]") })),
+    config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
+  });
+}
+
+async function adminAcaoVotacao(env, jogoId, acao) {
+  const cfg = await lerConfigObj(env);
+  let ate;
+  if (acao === "abrir") ate = new Date(Date.now() + (cfg.votacao_prazo_horas || 48) * 3600000).toISOString();
+  else if (acao === "encerrar") ate = agora();
+  else falha(404, "Ação desconhecida.");
+  const r = await env.DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE id = ? AND status = 'finalizado'").bind(ate, jogoId).run();
+  if (!r.meta.changes) falha(404, "Jogo finalizado não encontrado.");
+  return json({ ok: true, votacao_ate: ate });
+}
+
+async function adminAbrirCiclo(env) {
+  const cfg = await lerConfigObj(env);
+  const aberto = await env.DB.prepare("SELECT id FROM ciclos_atributos WHERE status = 'aberto' AND fim > ?").bind(agora()).first();
+  if (aberto) falha(409, "Já existe uma avaliação de atributos aberta.");
+  const fim = new Date(Date.now() + (cfg.ciclo_prazo_dias || 7) * 86400000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado' WHERE status = 'aberto'"),
+    env.DB.prepare("INSERT INTO ciclos_atributos (inicio, fim, status) VALUES (?, ?, 'aberto')").bind(agora(), fim),
+  ]);
+  return json({ ok: true, fim });
+}
+async function adminEncerrarCiclo(env, id) {
+  await env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado', fim = MIN(fim, ?) WHERE id = ?").bind(agora(), id).run();
+  return json({ ok: true });
 }

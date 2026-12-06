@@ -1,0 +1,165 @@
+// Votação depois do jogo, atributos, nota geral, fotos e cards
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+import { criarD1 } from "./d1-local.mjs";
+import { calcularNotas, mediaVotos, para99, faixaDe } from "../src/nota.js";
+
+function ambiente() {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "teste", ASSETS: { fetch: () => new Response("estático") } };
+  const chamar = async (metodo, caminho, dados, ck = "") => {
+    const r = await worker.fetch(new Request("https://mvmf.test" + caminho, {
+      method: metodo, headers: { "content-type": "application/json", cookie: ck }, body: dados ? JSON.stringify(dados) : undefined,
+    }), env);
+    const sc = r.headers.get("set-cookie");
+    const tipo = r.headers.get("content-type") || "";
+    const corpo = tipo.includes("json") ? await r.json() : await r.arrayBuffer();
+    return { status: r.status, corpo, cookie: sc ? sc.split(";")[0] : null, tipo };
+  };
+  return { env, DB, chamar };
+}
+async function entrarAdmin(chamar) {
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres.find(j => j.nome === "Rafael").id });
+  return (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+}
+async function entrarJogador(chamar, ckAdm, nome, cel) {
+  const { jogadores } = (await chamar("GET", "/api/admin/jogadores", null, ckAdm)).corpo;
+  const j = jogadores.find(x => x.nome === nome);
+  await chamar("PUT", "/api/admin/jogadores/" + j.id, { ...j, celular: cel }, ckAdm);
+  await chamar("POST", "/api/auth/criar-pin", { celular: cel, pin: "1111" });
+  await chamar("POST", `/api/admin/acessos/${j.id}/aprovar`, null, ckAdm);
+  return { id: j.id, ck: (await chamar("POST", "/api/auth/entrar", { celular: cel, pin: "1111" })).cookie };
+}
+
+test("cálculo: média com descarte, escala e faixas", () => {
+  assert.equal(mediaVotos([1, 3, 3, 3, 5], { descartar_extremos: 1, descartar_extremos_min: 5 }), 3);
+  assert.equal(mediaVotos([1, 5], { descartar_extremos: 1, descartar_extremos_min: 5 }), 3);
+  assert.equal(para99(1), 40); assert.equal(para99(5), 99);
+  assert.equal(faixaDe(64, {}), "bronze"); assert.equal(faixaDe(65, {}), "prata"); assert.equal(faixaDe(80, {}), "ouro"); assert.equal(faixaDe(90, {}), "destaque");
+  // sem votos e sem jogos: usa a nota inicial do administrador
+  const r = calcularNotas({ jogadores: [{ id: 1, nome: "A", pos_principal: "Atacante", nota_ajuste: 3 }], jogos: [], participacoes: [], votos: [], atributos: [], config: {} });
+  assert.equal(r.jogadores[0].overall, 70);
+  // variação máxima por rodada
+  const jogos = [{ id: 1, data: "2026-01-01" }, { id: 2, data: "2026-01-08" }];
+  const ps = [1, 2].flatMap(g => [{ jogo_id: g, jogador_id: 1, time: "Azul", gols: 5 }, { jogo_id: g, jogador_id: 2, time: "Verde", gols: 0 }]);
+  const votos = [{ jogo_id: 2, avaliado_id: 1, nota: 5 }, { jogo_id: 2, avaliado_id: 1, nota: 5 }, { jogo_id: 2, avaliado_id: 1, nota: 5 }];
+  const n = calcularNotas({ jogadores: [{ id: 1, pos_principal: "Atacante", nota_ajuste: 1 }, { id: 2, pos_principal: "Defesa", nota_ajuste: 1 }], jogos, participacoes: ps, votos, atributos: [], config: { variacao_max_rodada: 3 } });
+  const s = n.jogadores[0].serie;
+  assert.equal(s.length, 2);
+  assert.ok(s[1].overall - s[0].overall <= 3, "subiu no máximo 3 pontos");
+  assert.equal(n.craque.jogador_id, 1);
+  // menos votos que o mínimo: a rodada não conta
+  const n2 = calcularNotas({ jogadores: [{ id: 1, pos_principal: "Atacante" }, { id: 2, pos_principal: "Defesa" }], jogos, participacoes: ps, votos: votos.slice(0, 2), atributos: [], config: { votos_min: 3 } });
+  assert.equal(n2.jogadores[0].rodadas.length, 0);
+});
+
+test("votação depois do jogo, atributos, cards e fotos", async () => {
+  const { chamar, DB } = ambiente();
+  const ckAdm = await entrarAdmin(chamar);
+  const jair = await entrarJogador(chamar, ckAdm, "Jair", "51988887777");
+  const diego = await entrarJogador(chamar, ckAdm, "Diego", "51977776666");
+  const hoje = new Date().toISOString().slice(0, 10);
+  await chamar("PUT", "/api/admin/config", { votos_min: 1 }, ckAdm); // poucos votantes no teste
+  const jogo = { azul: [{ nome: "Jair", gols: 2 }, { nome: "Rodrigo", goleiro: true }, { nome: "Marcos" }], verde: [{ nome: "Diego", gols: 1 }, { nome: "Gabriel", goleiro: true }] };
+
+  // escalado: ainda sem votação
+  await chamar("PUT", "/api/admin/jogos/" + hoje, { ...jogo, status: "escalado" }, ckAdm);
+  let r = await chamar("GET", "/api/votacao", null, jair.ck);
+  assert.equal(r.corpo.jogos.length, 0);
+  // finalizado: abre sozinha
+  await chamar("PUT", "/api/admin/jogos/" + hoje, { ...jogo, status: "finalizado" }, ckAdm);
+  r = await chamar("GET", "/api/votacao", null, jair.ck);
+  assert.equal(r.corpo.podeVotar, true);
+  assert.equal(r.corpo.jogos.length, 1);
+  const jg = r.corpo.jogos[0];
+  assert.ok(!jg.jogadores.some(p => p.id === jair.id), "não aparece para votar em si");
+  const marcos = jg.jogadores.find(p => p.nome === "Marcos");
+
+  // regras
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: jair.id, nota: 5 }] }, jair.ck);
+  assert.equal(r.status, 400, "não vota em si");
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: marcos.id, nota: 7 }] }, jair.ck);
+  assert.equal(r.status, 400, "nota fora de 1 a 5");
+  const yuri = (await chamar("GET", "/api/admin/jogadores", null, ckAdm)).corpo.jogadores.find(j => j.nome === "Yuri");
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: yuri.id, nota: 3 }] }, jair.ck);
+  assert.equal(r.status, 400, "só em quem jogou");
+  const ckYuri = (await entrarJogador(chamar, ckAdm, "Yuri", "51966665555")).ck;
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: marcos.id, nota: 3 }] }, ckYuri);
+  assert.equal(r.status, 403, "só vota quem jogou");
+
+  // votos válidos (e regravar substitui)
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: jg.jogadores.map(p => ({ id: p.id, nota: 4 })) }, jair.ck);
+  assert.equal(r.status, 200);
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: jg.jogadores.map(p => ({ id: p.id, nota: 5 })) }, jair.ck);
+  const qtd = (await DB.prepare("SELECT COUNT(*) AS n FROM votos").first()).n;
+  assert.equal(qtd, jg.jogadores.length);
+  await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: jair.id, nota: 2 }, { id: marcos.id, nota: 5 }] }, diego.ck);
+
+  // admin acompanha
+  r = await chamar("GET", "/api/admin/votacoes", null, ckAdm);
+  const v = r.corpo.jogos[0];
+  assert.equal(v.situacao, "aberta");
+  assert.equal(v.votaram, 2);
+  assert.ok(Array.isArray(v.faltam));
+
+  // cards: privados até publicar
+  r = await chamar("GET", "/api/cards", null, jair.ck);
+  assert.equal(r.corpo.publico, false);
+  r = await chamar("GET", "/api/cards", null, ckAdm);
+  assert.ok(r.corpo.cards.length > 30);
+  let cMarcos = r.corpo.cards.find(c => c.nome === "Marcos");
+  assert.equal(cMarcos.rodadas.filter(x => x.data === hoje).length, 0, "votação aberta não entra na nota");
+
+  // encerra: votos entram
+  await chamar("POST", `/api/admin/votacoes/${jg.id}/encerrar`, null, ckAdm);
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: marcos.id, nota: 1 }] }, jair.ck);
+  assert.equal(r.status, 400, "encerrada");
+  await chamar("PUT", "/api/admin/config", { cards_publicos: 1 }, ckAdm);
+  r = await chamar("GET", "/api/cards", null, "");
+  assert.equal(r.corpo.publico, true);
+  cMarcos = r.corpo.cards.find(c => c.nome === "Marcos");
+  assert.equal(cMarcos.rodadas.at(-1).media, 5);
+  assert.ok(!("partes" in cMarcos), "detalhe da nota só para o admin");
+  assert.equal(r.corpo.craque, null, "craque exige 3 votos");
+
+  // ciclo de atributos
+  r = await chamar("POST", "/api/admin/ciclos", null, ckAdm);
+  assert.equal(r.status, 200);
+  r = await chamar("POST", "/api/admin/ciclos", null, ckAdm);
+  assert.equal(r.status, 409);
+  r = await chamar("GET", "/api/votacao", null, jair.ck);
+  const alvo = r.corpo.ciclo.jogadores.find(j => j.nome === "Rodrigo");
+  assert.deepEqual(alvo.atributos.map(a => a[0]), ["REF", "ELA", "POS", "SAI", "REP", "PES"], "goleiro tem atributos de goleiro");
+  r = await chamar("PUT", `/api/votacao/atributos/${alvo.id}`, { notas: { FIN: 3 } }, jair.ck);
+  assert.equal(r.status, 400, "atributo de linha em goleiro");
+  r = await chamar("PUT", `/api/votacao/atributos/${alvo.id}`, { notas: { REF: 5, ELA: 4, POS: 4, SAI: 3, REP: 3, PES: 2 } }, jair.ck);
+  assert.equal(r.status, 200);
+  r = await chamar("PUT", `/api/votacao/atributos/${jair.id}`, { notas: { FIN: 5 } }, jair.ck);
+  assert.equal(r.status, 400, "não avalia a si mesmo");
+  const ciclo = (await chamar("GET", "/api/admin/votacoes", null, ckAdm)).corpo.ciclos[0];
+  assert.equal(ciclo.votantes, 1);
+  await chamar("POST", `/api/admin/ciclos/${ciclo.id}/encerrar`, null, ckAdm);
+  r = await chamar("GET", "/api/cards", null, ckAdm);
+  const cRod = r.corpo.cards.find(c => c.nome === "Rodrigo");
+  assert.equal(cRod.atributos.REF, 99);
+  assert.ok(cRod.partes.atributos > 0);
+
+  // sorteio usa a nota geral
+  r = await chamar("GET", "/api/admin/sorteio?data=2026-12-19", null, ckAdm);
+  const s = r.corpo.jogadores.find(j => j.nome === "Rodrigo");
+  assert.ok(s.nota_sorteio >= 1 && s.nota_sorteio <= 5);
+
+  // fotos
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  r = await chamar("PUT", `/api/admin/fotos/${jair.id}`, { dados: png }, ckAdm);
+  assert.equal(r.status, 200);
+  r = await chamar("GET", r.corpo.foto);
+  assert.equal(r.status, 200);
+  assert.equal(r.tipo, "image/png");
+  r = await chamar("PUT", `/api/admin/fotos/${jair.id}`, { dados: "data:text/html;base64,AAAA" }, ckAdm);
+  assert.equal(r.status, 400);
+  r = await chamar("PUT", `/api/admin/fotos/${jair.id}`, { dados: png }, jair.ck);
+  assert.equal(r.status, 403);
+});

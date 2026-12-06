@@ -13,7 +13,7 @@ async function API(metodo, url, dados) {
 }
 
 let EU = null;
-const ABAS = ["hoje", "classif", "goleiros", "completo", "destaques", "jogos", "entrar", "admin"];
+const ABAS = ["hoje", "cards", "votar", "classif", "goleiros", "completo", "destaques", "jogos", "entrar", "admin"];
 
 /* ---------------------------------------------------------------- navegação */
 function abrirAba(t) {
@@ -24,6 +24,8 @@ function abrirAba(t) {
   history.replaceState(null, "", "#" + t);
   if (t === "entrar") renderEntrar();
   if (t === "admin") renderAdmin();
+  if (t === "cards") renderCards();
+  if (t === "votar") renderVotar();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) abrirAba(b.dataset.t); });
 
@@ -31,6 +33,7 @@ $("#tabs").addEventListener("click", e => { const b = e.target.closest("button")
 async function carregarEu() {
   try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; } catch (e) { EU = null; }
   $("#tab-admin").hidden = !(EU && EU.papel === "admin");
+  atualizarSelo();
   $("#conta").innerHTML = EU
     ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b></div><button class="btn-claro" onclick="sair()">Sair</button>`
     : `<button class="btn-claro" onclick="abrirAba('entrar')">Entrar</button>`;
@@ -107,7 +110,7 @@ async function renderAdmin(aba) {
   if (aba) ADM.aba = aba;
   let pend = 0;
   try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
-  const sub = [["sorteio", "🎲 Sorteio"], ["lancar", "🗓️ Lançar jogo"], ["acessos", "🔑 Acessos" + (pend ? `<span class="cnt">${pend}</span>` : "")], ["jogadores", "👥 Jogadores"], ["notas", "⭐ Notas"],
+  const sub = [["sorteio", "🎲 Sorteio"], ["lancar", "🗓️ Lançar jogo"], ["acessos", "🔑 Acessos" + (pend ? `<span class="cnt">${pend}</span>` : "")], ["votacoes", "🗳️ Votações"], ["jogadores", "👥 Jogadores"], ["fotos", "📸 Fotos"], ["notas", "⭐ Notas"],
     ["regras", "🔀 Regras do sorteio"], ["config", "⚙️ Configurações"], ["log", "📜 Registro"]];
   $("#admin").innerHTML = `<h2>Administração</h2>
     <div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>
@@ -117,6 +120,8 @@ async function renderAdmin(aba) {
     if (ADM.aba === "sorteio") await SR.montar(c, API);
     if (ADM.aba === "lancar") await LC.montar(c, API);
     if (ADM.aba === "notas") await admNotas(c);
+    if (ADM.aba === "votacoes") await admVotacoes(c);
+    if (ADM.aba === "fotos") await admFotos(c);
     if (ADM.aba === "acessos") await admAcessos(c);
     if (ADM.aba === "jogadores") await admJogadores(c);
     if (ADM.aba === "regras") await admRegras(c);
@@ -189,24 +194,138 @@ async function admSalvarJogador(id) {
 }
 
 async function admNotas(c) {
-  const { jogadores } = await API("GET", "/api/admin/jogadores");
+  const [{ jogadores }, cd] = await Promise.all([API("GET", "/api/admin/jogadores"), API("GET", "/api/cards")]);
+  const geral = Object.fromEntries((cd.cards || []).map(x => [x.id, x]));
   const ativos = jogadores.filter(j => j.ativo);
   const opts = v => ["", 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(n => `<option value="${n}" ${String(v ?? "") === String(n) ? "selected" : ""}>${n === "" ? "—" : String(n).replace(".", ",")}</option>`).join("");
   const comNota = ativos.filter(j => j.nota_ajuste != null);
   c.innerHTML = `<div class="card">
-    <p class="note">Nota de 1 a 5 de cada jogador, usada no sorteio até começar a votação do grupo. Só você vê estas notas.
-      Quem estiver sem nota entra no sorteio com a média dos presentes. ${comNota.length} de ${ativos.length} com nota.</p>
-    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Posições</th><th>Jogos</th><th>Nota</th></tr></thead><tbody>
+    <p class="note"><b>Nota inicial</b> (1 a 5): ponto de partida de cada jogador. Só você vê. Ela é usada enquanto o jogador não tem
+      atributos avaliados nem votos das rodadas; depois disso a <b>nota geral</b> (0 a 99) passa a vir da votação do grupo (60%) e dos números dos jogos.
+      O sorteio usa a nota geral. ${comNota.length} de ${ativos.length} com nota inicial.</p>
+    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Posições</th><th>Jogos</th><th>Nota inicial</th><th>Nota geral</th></tr></thead><tbody>
       ${ativos.map(j => `<tr><td><b class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</b></td>
         <td>${[j.pos_principal, j.pos_secundaria].filter(Boolean).join(" / ") || '<span class="note">—</span>'}</td><td>${j.jogos}</td>
-        <td><select class="nota-sel" data-id="${j.id}">${opts(j.nota_ajuste)}</select></td></tr>`).join("")}
+        <td><select class="nota-sel" data-id="${j.id}">${opts(j.nota_ajuste)}</select></td>
+        <td>${geral[j.id] ? `<span class="pill-faixa ${geral[j.id].faixa}">${geral[j.id].overall ?? "–"}</span>` : "–"}</td></tr>`).join("")}
     </tbody></table></div>
     <button class="btn ok" style="margin-top:12px" onclick="admSalvarNotas()">Salvar notas</button><div id="nt-msg"></div></div>`;
 }
 async function admSalvarNotas() {
   const notas = [...document.querySelectorAll(".nota-sel")].map(s => ({ id: +s.dataset.id, nota: s.value }));
-  try { const r = await API("PUT", "/api/admin/notas", { notas }); $("#nt-msg").innerHTML = `<div class="msg ok">Notas salvas.</div>`; }
+  try { await API("PUT", "/api/admin/notas", { notas }); CARDS.dados = null; await renderAdmin("notas"); $("#nt-msg").innerHTML = `<div class="msg ok">Notas salvas.</div>`; }
   catch (e) { $("#nt-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+
+/* ---------------------------------------------------------------- votações (admin) */
+async function admVotacoes(c) {
+  const [v, cfg] = await Promise.all([API("GET", "/api/admin/votacoes"), API("GET", "/api/admin/config")]);
+  const conf = Object.fromEntries(cfg.config.map(x => [x.chave, x.valor]));
+  const publico = conf.cards_publicos === "1";
+  const fmt = iso => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  const dt = d => d.split("-").reverse().join("/");
+  const sit = { aberta: '<span class="pill ok">aberta</span>', encerrada: '<span class="pill">encerrada</span>', sem: '<span class="pill">sem votação</span>' };
+  const ciclo = v.ciclos[0];
+  c.innerHTML = `
+  <div class="card"><h3>Cards</h3>
+    <p class="note">${publico ? "Os cards estão <b>liberados para todos</b>." : "Os cards estão <b>visíveis só para você</b>. Confira as notas e as fotos antes de liberar."}</p>
+    <button class="btn ${publico ? "sec" : "ok"}" onclick="admCardsPublicos(${publico ? 0 : 1})">${publico ? "Esconder cards" : "Liberar cards para todos"}</button>
+    <button class="btn sec" onclick="abrirAba('cards')">Ver cards</button></div>
+  <div class="card"><h3>Notas das rodadas</h3>
+    <p class="note">Ao finalizar um jogo em “Lançar jogo”, a votação abre sozinha por ${v.config.votacao_prazo_horas} horas. Só os fixos que jogaram votam.
+      A nota só conta depois que a votação encerra. Você vê quem falta votar, nunca o voto de ninguém.</p>
+    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogo</th><th>Situação</th><th>Votaram</th><th>Faltam</th><th></th></tr></thead><tbody>
+    ${v.jogos.map(j => `<tr><td><b>${dt(j.data)}</b></td><td>${sit[j.situacao]}${j.situacao === "aberta" ? `<br><small class="note">até ${fmt(j.votacao_ate)}</small>` : ""}</td>
+      <td>${j.votaram} de ${j.eleitores}</td><td><small>${j.situacao === "aberta" ? esc(j.faltam.join(", ")) || "ninguém 🎉" : ""}</small></td>
+      <td class="acoes">${j.situacao === "aberta"
+        ? `<button class="btn sec peq" onclick="admVotacao(${j.id},'encerrar')">Encerrar</button> <button class="btn sec peq" onclick="admAvisoWhats('${j.data}','${j.votacao_ate}')">📋 Aviso</button>`
+        : `<button class="btn sec peq" onclick="admVotacao(${j.id},'abrir')">${j.situacao === "sem" ? "Abrir votação" : "Reabrir"}</button>`}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  <div class="card"><h3>Avaliação de atributos</h3>
+    <p class="note">Os fixos avaliam os 6 atributos de cada jogador (1 a 5). O resultado vira os atributos do card e entra na nota geral quando a avaliação encerra.
+      Fica aberta ${v.config.ciclo_prazo_dias} dias; a ideia é repetir a cada ${v.config.revisao_atributos_meses} meses.</p>
+    ${ciclo ? `<p><b>${ciclo.situacao === "aberto" ? "Aberta" : "Última"}:</b> ${fmt(ciclo.inicio)} a ${fmt(ciclo.fim)} · ${ciclo.votantes} votante(s) · ${ciclo.avaliacoes} avaliações de jogador</p>
+      ${ciclo.situacao === "aberto" ? `<p class="note">Ainda não avaliaram ninguém: ${esc(ciclo.faltam.join(", ")) || "todos já começaram 🎉"}</p>` : ""}` : `<p class="note">Nenhuma avaliação feita ainda. A primeira define o ponto de partida dos cards.</p>`}
+    ${ciclo && ciclo.situacao === "aberto"
+      ? `<button class="btn sec" onclick="admCiclo('encerrar', ${ciclo.id})">Encerrar avaliação agora</button> <button class="btn sec" onclick="admAvisoCiclo('${ciclo.fim}')">📋 Aviso para o WhatsApp</button>`
+      : `<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}
+    <div id="vt-adm-msg"></div></div>`;
+}
+async function admCardsPublicos(v) { await API("PUT", "/api/admin/config", { cards_publicos: v }); CARDS.dados = null; renderAdmin("votacoes"); }
+async function admVotacao(id, acao) {
+  if (acao === "encerrar" && !confirm("Encerrar a votação agora? As notas passam a contar e ninguém mais vota neste jogo.")) return;
+  try { await API("POST", `/api/admin/votacoes/${id}/${acao}`); CARDS.dados = null; renderAdmin("votacoes"); } catch (e) { alert(e.message); }
+}
+async function admCiclo(acao, id) {
+  try {
+    if (acao === "abrir") { if (!confirm("Abrir a avaliação de atributos para todos os fixos?")) return; await API("POST", "/api/admin/ciclos"); }
+    else { if (!confirm("Encerrar a avaliação agora? Os atributos passam a valer nos cards.")) return; await API("POST", `/api/admin/ciclos/${id}/encerrar`); }
+    CARDS.dados = null; renderAdmin("votacoes");
+  } catch (e) { $("#vt-adm-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function copiarTexto(t) { try { await navigator.clipboard.writeText(t); alert("Texto copiado. Cole no grupo do WhatsApp."); } catch (e) { prompt("Copie o texto:", t); } }
+function admAvisoWhats(data, ate) {
+  const d = data.split("-").reverse().join("/"), f = new Date(ate).toLocaleString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  copiarTexto(`🗳️ *Votação do jogo de ${d} aberta!*\nQuem jogou dá nota de 1 a 5 para os outros (anônimo).\nVale até ${f}.\n👉 ${location.origin}/#votar`);
+}
+function admAvisoCiclo(ate) {
+  const f = new Date(ate).toLocaleString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  copiarTexto(`🃏 *Avaliação de atributos aberta!*\nAvalie Finalização, Passe, Drible, Defesa, Velocidade e Físico (goleiros têm os deles) de quem você conhece, de 1 a 5. É anônimo e vira o card de cada um.\nVale até ${f}.\n👉 ${location.origin}/#votar`);
+}
+
+/* ---------------------------------------------------------------- fotos (admin) */
+const FT = { img: null, id: null, zoom: 1, x: 0, y: 0 };
+async function admFotos(c) {
+  const { jogadores } = await API("GET", "/api/admin/jogadores");
+  const ativos = jogadores.filter(j => j.ativo);
+  c.innerHTML = `<div class="card"><p class="note">Toque em um jogador para tirar ou escolher a foto. Dica: fundo liso, do peito para cima, de frente.
+    ${ativos.filter(j => j.foto).length} de ${ativos.length} com foto.</p>
+    <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
+    <div class="ft-grade">${ativos.map(j => `<button class="ft-item" onclick="ftEscolher(${j.id})">
+      ${j.foto ? `<div class="ft-img" style="background-image:url('${esc(j.foto)}')"></div>` : `<div class="ft-img vazio">${esc(iniciais(j.nome))}</div>`}
+      <span class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span></button>`).join("")}</div></div>
+    <div id="ft-editor"></div>`;
+  FT.jogadores = ativos;
+}
+function ftEscolher(id) { FT.id = id; const i = $("#ft-arq"); i.value = ""; i.click(); }
+function ftArquivo(inp) {
+  const f = inp.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => { FT.img = img; FT.zoom = 1; FT.x = 0; FT.y = 0; ftEditor(); };
+  img.onerror = () => alert("Não consegui abrir essa imagem. Tente uma foto JPG ou PNG.");
+  img.src = URL.createObjectURL(f);
+}
+function ftEditor() {
+  const j = FT.jogadores.find(x => x.id === FT.id);
+  $("#ft-editor").innerHTML = `<div class="card"><h3>Foto de ${esc(j.nome)}</h3>
+    <p class="note">Ajuste para o rosto ficar no centro. A parte de baixo se mistura com o card.</p>
+    <canvas id="ft-canvas" width="480" height="504" class="ft-canvas"></canvas>
+    <label class="campo"><span>Zoom</span><input type="range" min="1" max="3" step="0.02" value="${FT.zoom}" oninput="FT.zoom=+this.value;ftDesenhar()"></label>
+    <label class="campo"><span>Esquerda ↔ direita</span><input type="range" min="-1" max="1" step="0.01" value="${FT.x}" oninput="FT.x=+this.value;ftDesenhar()"></label>
+    <label class="campo"><span>Cima ↕ baixo</span><input type="range" min="-1" max="1" step="0.01" value="${FT.y}" oninput="FT.y=+this.value;ftDesenhar()"></label>
+    <div class="form-grid"><button class="btn sec" onclick="$('#ft-editor').innerHTML=''">Cancelar</button>
+      ${j.foto ? `<button class="btn sec" onclick="ftExcluir()">Remover foto</button>` : ""}
+      <button class="btn ok" onclick="ftSalvar()">Salvar foto</button></div><div id="ft-msg"></div></div>`;
+  ftDesenhar();
+  $("#ft-editor").scrollIntoView({ behavior: "smooth" });
+}
+function ftDesenhar() {
+  const cv = $("#ft-canvas"), g = cv.getContext("2d"), im = FT.img;
+  const base = Math.max(cv.width / im.width, cv.height / im.height) * FT.zoom;
+  const w = im.width * base, h = im.height * base;
+  const dx = (cv.width - w) / 2 + FT.x * Math.max(0, (w - cv.width) / 2) * -1;
+  const dy = (cv.height - h) / 2 + FT.y * Math.max(0, (h - cv.height) / 2) * -1;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+  g.drawImage(im, dx, dy, w, h);
+}
+async function ftSalvar() {
+  const dados = $("#ft-canvas").toDataURL("image/jpeg", 0.82);
+  try { await API("PUT", `/api/admin/fotos/${FT.id}`, { dados }); CARDS.dados = null; await renderAdmin("fotos"); }
+  catch (e) { $("#ft-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function ftExcluir() {
+  if (!confirm("Remover a foto?")) return;
+  await API("DELETE", `/api/admin/fotos/${FT.id}`); CARDS.dados = null; renderAdmin("fotos");
 }
 
 /* ---------------------------------------------------------------- times do dia (público) */

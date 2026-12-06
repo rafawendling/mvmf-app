@@ -1,0 +1,208 @@
+/**
+ * Nota geral (0–99) dos jogadores, atributos dos cards e histórico.
+ *
+ * Partes:
+ *  - Votação (peso_votacao): atributos do último ciclo encerrado (peso_atributos) + notas das rodadas
+ *    (últimas `rodadas_media` rodadas com votação encerrada, as mais recentes pesando mais).
+ *    Sem atributos nem votos, usa a nota inicial do administrador.
+ *  - Números (peso_numeros): aproveitamento (70%) e gols por jogo (30%) comparados aos outros jogadores
+ *    (goleiros: aproveitamento no gol e média de gols sofridos, 50% cada).
+ *  - Uma nota só conta com pelo menos `votos_min` votos (protege o anonimato).
+ *  - De uma rodada para a outra a nota muda no máximo `variacao_max_rodada` pontos.
+ *
+ * Escalas: votos de 1 a 5 viram 40 a 99 (1 → 40, 3 → 69,5, 5 → 99).
+ */
+
+export const ATRIBUTOS_LINHA = [["FIN", "Finalização"], ["PAS", "Passe"], ["DRI", "Drible"], ["DEF", "Defesa"], ["VEL", "Velocidade"], ["FIS", "Físico"]];
+export const ATRIBUTOS_GOL = [["REF", "Reflexo"], ["ELA", "Elasticidade"], ["POS", "Posicionamento"], ["SAI", "Saída do gol"], ["REP", "Reposição"], ["PES", "Jogo com os pés"]];
+
+export const para99 = n => 40 + (n - 1) * 14.75;
+export const para5 = o => Math.max(1, Math.min(5, 1 + (o - 40) / 14.75));
+export const ehGoleiro = j => j.pos_principal === "Goleiro";
+export const atributosDe = j => (ehGoleiro(j) ? ATRIBUTOS_GOL : ATRIBUTOS_LINHA);
+
+/** Média com descarte da maior e da menor nota (se configurado e houver votos suficientes). */
+export function mediaVotos(notas, cfg) {
+  if (!notas.length) return null;
+  let v = [...notas].sort((a, b) => a - b);
+  if (Number(cfg.descartar_extremos ?? 1) && v.length >= Number(cfg.descartar_extremos_min ?? 5)) v = v.slice(1, -1);
+  return v.reduce((s, x) => s + x, 0) / v.length;
+}
+
+function percentil(valor, lista) {
+  if (!lista.length) return 0.5;
+  let abaixo = 0, igual = 0;
+  for (const x of lista) { if (x < valor) abaixo++; else if (x === valor) igual++; }
+  return (abaixo + 0.5 * igual) / lista.length;
+}
+
+export function faixaDe(overall, cfg) {
+  if (overall == null) return "sem";
+  if (overall >= Number(cfg.faixa_destaque ?? 85)) return "destaque";
+  if (overall >= Number(cfg.faixa_ouro ?? 75)) return "ouro";
+  if (overall >= Number(cfg.faixa_prata ?? 65)) return "prata";
+  return "bronze";
+}
+
+/**
+ * @param d.jogadores     [{id, nome, tipo, pos_principal, nota_ajuste}]
+ * @param d.jogos         jogos finalizados [{id, data}]
+ * @param d.participacoes [{jogo_id, jogador_id, time, goleiro, gols, gols_contra}]
+ * @param d.votos         votos de rodadas JÁ ENCERRADAS [{jogo_id, avaliado_id, nota}]
+ * @param d.atributos     avaliações do último ciclo encerrado [{avaliado_id, atributo, nota}]
+ * @param d.config        {chave: valor}
+ */
+export function calcularNotas(d) {
+  const cfg = d.config || {};
+  const pv = Number(cfg.peso_votacao ?? 0.6), pn = Number(cfg.peso_numeros ?? 0.4);
+  const pa = Number(cfg.peso_atributos ?? 0.5);
+  const nRod = Math.max(1, Number(cfg.rodadas_media ?? 6));
+  const varMax = Number(cfg.variacao_max_rodada ?? 3);
+  const minPres = Number(cfg.min_presenca ?? 0.3);
+  const minVotos = Math.max(1, Number(cfg.votos_min ?? 3));
+
+  const jogos = [...d.jogos].sort((a, b) => a.data.localeCompare(b.data));
+  const porJogo = new Map(jogos.map(j => [j.id, []]));
+  for (const p of d.participacoes) porJogo.get(p.jogo_id)?.push(p);
+
+  // placar e resultado de cada participação
+  const resultado = new Map(); // jogo_id -> {Azul:[pro,contra], Verde:[...]}
+  for (const j of jogos) {
+    const ps = porJogo.get(j.id);
+    const g = t => ps.filter(p => p.time === t).reduce((s, p) => s + (p.gols || 0), 0) + ps.filter(p => p.time !== t).reduce((s, p) => s + (p.gols_contra || 0), 0);
+    const a = g("Azul"), v = g("Verde");
+    resultado.set(j.id, { Azul: [a, v], Verde: [v, a] });
+  }
+
+  // médias das rodadas por jogador
+  const votosPor = new Map(); // `${jogo}:${jogador}` -> [notas]
+  for (const v of d.votos || []) { const k = `${v.jogo_id}:${v.avaliado_id}`; (votosPor.get(k) || votosPor.set(k, []).get(k)).push(v.nota); }
+
+  // atributos (0–99) do último ciclo
+  const attrPor = new Map(); // jogador -> {SIG: [notas]}
+  for (const a of d.atributos || []) {
+    const m = attrPor.get(a.avaliado_id) || attrPor.set(a.avaliado_id, {}).get(a.avaliado_id);
+    (m[a.atributo] ||= []).push(a.nota);
+  }
+  const atributos = new Map();
+  for (const j of d.jogadores) {
+    const m = attrPor.get(j.id); if (!m) continue;
+    const r = {}; let soma = 0, n = 0;
+    for (const [sig] of atributosDe(j)) {
+      const med = m[sig] && m[sig].length >= minVotos ? mediaVotos(m[sig], cfg) : null;
+      r[sig] = med == null ? null : Math.round(para99(med));
+      if (med != null) { soma += para99(med); n++; }
+    }
+    if (n) atributos.set(j.id, { valores: r, media: soma / n, votantes: Math.max(...Object.values(m).map(x => x.length)) });
+  }
+
+  // acumuladores de números por jogador
+  const acum = new Map(d.jogadores.map(j => [j.id, { L: { j: 0, pts: 0, gols: 0 }, G: { j: 0, pts: 0, gs: 0 } }]));
+  const rodadas = new Map(d.jogadores.map(j => [j.id, []])); // [{jogo_id, data, media, votos}]
+  const serie = new Map(d.jogadores.map(j => [j.id, []]));
+  const atual = new Map();
+  const jogPor = new Map(d.jogadores.map(j => [j.id, j]));
+
+  const numerosAte = (k) => {
+    const jogados = k + 1;
+    const minJ = Math.max(3, minPres * jogados);
+    const elegL = [], elegG = [];
+    for (const [id, a] of acum) {
+      if (a.L.j >= minJ) elegL.push({ id, aprov: a.L.pts / (3 * a.L.j), gpj: a.L.gols / a.L.j });
+      if (a.G.j >= 3) elegG.push({ id, aprov: a.G.pts / (3 * a.G.j), gs: a.G.gs / a.G.j });
+    }
+    const lA = elegL.map(x => x.aprov), lG = elegL.map(x => x.gpj), gA = elegG.map(x => x.aprov), gS = elegG.map(x => -x.gs);
+    return {
+      linha(id) {
+        const a = acum.get(id).L; if (!a.j) return null;
+        const p1 = percentil(a.pts / (3 * a.j), lA), p2 = percentil(a.gols / a.j, lG);
+        return 40 + 59 * (0.7 * p1 + 0.3 * p2);
+      },
+      gol(id) {
+        const a = acum.get(id).G; if (!a.j) return null;
+        const p1 = percentil(a.pts / (3 * a.j), gA), p2 = percentil(-(a.gs / a.j), gS);
+        return 40 + 59 * (0.5 * p1 + 0.5 * p2);
+      },
+    };
+  };
+
+  const compor = (j, nums, comVotoNaRodada) => {
+    const at = atributos.get(j.id);
+    const rs = rodadas.get(j.id).slice(-nRod);
+    let rod = null;
+    if (rs.length) {
+      let s = 0, w = 0;
+      rs.forEach((r, i) => { const peso = i + 1; s += para99(r.media) * peso; w += peso; });
+      rod = s / w;
+    }
+    let votacao = null;
+    if (at && rod != null) votacao = pa * at.media + (1 - pa) * rod;
+    else if (at) votacao = at.media;
+    else if (rod != null) votacao = rod;
+    const inicial = j.nota_ajuste != null ? para99(Number(j.nota_ajuste)) : null;
+    if (votacao == null) votacao = inicial;
+    let overall = null;
+    if (votacao != null && nums != null) overall = (pv * votacao + pn * nums) / (pv + pn);
+    else overall = votacao ?? nums;
+    return { overall, partes: { atributos: at ? at.media : null, rodadas: rod, inicial, votacao, numeros: nums }, comVotoNaRodada };
+  };
+
+  jogos.forEach((jg, k) => {
+    const ps = porJogo.get(jg.id);
+    for (const p of ps) {
+      const a = acum.get(p.jogador_id); if (!a) continue;
+      const [pro, contra] = resultado.get(jg.id)[p.time];
+      const pts = pro > contra ? 3 : pro === contra ? 1 : 0;
+      if (p.goleiro) { a.G.j++; a.G.pts += pts; a.G.gs += contra; }
+      else { a.L.j++; a.L.pts += pts; a.L.gols += p.gols || 0; }
+      const vs = votosPor.get(`${jg.id}:${p.jogador_id}`);
+      if (vs && vs.length >= minVotos) rodadas.get(p.jogador_id).push({ jogo_id: jg.id, data: jg.data, media: mediaVotos(vs, cfg), votos: vs.length, time: p.time, resultado: pts === 3 ? "V" : pts === 1 ? "E" : "D", placar: `${pro}×${contra}` });
+    }
+    const nums = numerosAte(k);
+    for (const p of ps) {
+      const j = jogPor.get(p.jogador_id); if (!j) continue;
+      const c = compor(j, ehGoleiro(j) ? nums.gol(j.id) ?? nums.linha(j.id) : nums.linha(j.id) ?? nums.gol(j.id), votosPor.has(`${jg.id}:${j.id}`));
+      if (c.overall == null) continue;
+      const s = serie.get(j.id), ant = s.length ? s[s.length - 1].overall : null;
+      let o = c.overall;
+      if (ant != null && varMax > 0) o = Math.max(ant - varMax, Math.min(ant + varMax, o));
+      s.push({ jogo_id: jg.id, data: jg.data, overall: o });
+      atual.set(j.id, { ...c, overall: o, bruto: c.overall });
+    }
+  });
+
+  // quem nunca jogou (ou jogou só antes): nota sem números
+  const ultimo = jogos.length - 1;
+  const numsFinal = jogos.length ? numerosAte(ultimo) : null;
+  const res = [];
+  for (const j of d.jogadores) {
+    let c = atual.get(j.id);
+    if (!c) {
+      const nums = numsFinal ? (ehGoleiro(j) ? numsFinal.gol(j.id) ?? numsFinal.linha(j.id) : numsFinal.linha(j.id) ?? numsFinal.gol(j.id)) : null;
+      c = compor(j, nums, false);
+    }
+    const overall = c.overall == null ? null : Math.round(c.overall);
+    const at = atributos.get(j.id);
+    res.push({
+      id: j.id, overall, faixa: faixaDe(overall, cfg),
+      atributos: at ? at.valores : null, votantesAtributos: at ? at.votantes : 0,
+      rodadas: rodadas.get(j.id).slice(-6), serie: serie.get(j.id).map(s => ({ data: s.data, overall: Math.round(s.overall) })),
+      partes: Object.fromEntries(Object.entries(c.partes).map(([k, v]) => [k, v == null ? null : Math.round(v * 10) / 10])),
+    });
+  }
+
+  // craque da última rodada encerrada (mínimo de 3 votos)
+  const comVoto = jogos.filter(j => porJogo.get(j.id).some(p => votosPor.has(`${j.id}:${p.jogador_id}`)));
+  let craque = null;
+  if (comVoto.length) {
+    const jg = comVoto[comVoto.length - 1];
+    let melhor = -1;
+    for (const p of porJogo.get(jg.id)) {
+      const vs = votosPor.get(`${jg.id}:${p.jogador_id}`);
+      if (!vs || vs.length < Math.max(3, minVotos)) continue;
+      const m = mediaVotos(vs, cfg);
+      if (m > melhor) { melhor = m; craque = { jogador_id: p.jogador_id, jogo_id: jg.id, data: jg.data, media: m }; }
+    }
+  }
+  return { jogadores: res, craque };
+}
