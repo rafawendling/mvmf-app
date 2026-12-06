@@ -66,7 +66,7 @@ function versoCard(c) {
   const dm = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
   const rod = c.rodadas.length
     ? `<div class="vs-ult">${c.rodadas.map(r => `<div class="${r.time === "Azul" ? "a" : "v"}" title="${r.resultado === "V" ? "Vitória" : r.resultado === "E" ? "Empate" : "Derrota"} ${r.placar}">
-        <i class="res-${r.resultado}">${r.resultado}</i>${n1c(r.media)}<small>${dm(r.data)}</small></div>`).join("")}</div>`
+        <i class="res-${r.resultado}">${r.resultado}</i><small class="d">${dm(r.data)}</small>${n1c(r.media)}<small>${r.placar}</small></div>`).join("")}</div>`
     : `<div class="vs-vazio">Sem votações encerradas ainda.</div>`;
   return `<div class="cd-face cd-verso vs">
     <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${c.tipo} · ${esc([c.pos1, c.pos2].filter(Boolean).map(p => ABREV_POS[p]).join(" / ") || "—")}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
