@@ -342,3 +342,11 @@ ul.tl .num{color:var(--muted);font-weight:500}
 /* faixas antigas: o verso usa o mesmo branco */
 .cd:not(.faixa-destaque) .cd-face.vs::before{border-color:rgba(29,32,38,.08)}
 .ft-prev{display:flex;justify-content:center;margin:8px 0 12px;touch-action:none;cursor:grab}
+
+/* foto do card: moldura arredondada, sem transparência */
+.cd-frente .cd-foto{-webkit-mask-image:none;mask-image:none;width:214px;height:226px;top:18px;border-radius:16px;background-position:center;
+  box-shadow:0 0 0 3px #fff,0 6px 16px rgba(0,0,0,.35)}
+.faixa-destaque .cd-frente .cd-foto{box-shadow:0 0 0 3px #f4cf63,0 6px 18px rgba(0,0,0,.5)}
+.cd-frente .cd-foto.sem-foto{background:rgba(255,255,255,.2)}
+.cd-selo{top:236px}
+.cd-face.vs{gap:6px}.vs .cd-graf{margin-top:-2px}

@@ -338,7 +338,7 @@ function ftEditor() {
   $("#ft-editor").innerHTML = `<div class="card"><h3>Foto de ${esc(j.nome)}</h3>
     <p class="note">Arraste a foto no card ou use os controles. O que aparece aqui é exatamente como vai ficar.</p>
     <div class="ft-prev" id="ft-prev"></div>
-    <canvas id="ft-canvas" width="480" height="504" hidden></canvas>
+    <canvas id="ft-canvas" width="480" height="507" hidden></canvas>
     <label class="campo"><span>Zoom</span><input type="range" id="ft-zoom" min="1" max="3" step="0.02" value="${FT.zoom}" oninput="FT.zoom=+this.value;ftDesenhar()"></label>
     <label class="campo"><span>Esquerda ↔ direita</span><input type="range" id="ft-x" min="-1" max="1" step="0.01" value="${FT.x}" oninput="FT.x=+this.value;ftDesenhar()"></label>
     <label class="campo"><span>Cima ↕ baixo</span><input type="range" id="ft-y" min="-1" max="1" step="0.01" value="${FT.y}" oninput="FT.y=+this.value;ftDesenhar()"></label>

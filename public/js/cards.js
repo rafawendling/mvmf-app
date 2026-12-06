@@ -41,7 +41,7 @@ function frenteCard(c) {
     ${c.craque ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
     ${c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
     <div class="cd-nome ${c.nome.length > 11 ? "longo" : ""}">${esc(c.nome)}</div>
-    <div class="cd-sub">${esc(pos || "POSIÇÃO A DEFINIR")} · ${c.tipo === "Convidado" ? "CONVIDADO" : "FIXO"}</div>
+    <div class="cd-sub">${esc(pos || "POSIÇÃO A DEFINIR")}</div>
     <div class="cd-linha"></div>
     <div class="cd-attrs">${attrs}</div>
     <div class="cd-rod">MVMF · ${new Date().getFullYear()}</div>
@@ -69,7 +69,7 @@ function versoCard(c) {
         <i class="res-${r.resultado}">${r.resultado}</i><small class="d">${dm(r.data)}</small>${n1c(r.media)}<small>${r.placar}</small></div>`).join("")}</div>`
     : `<div class="vs-vazio">Sem votações encerradas ainda.</div>`;
   return `<div class="cd-face cd-verso vs">
-    <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${c.tipo} · ${esc([c.pos1, c.pos2].filter(Boolean).map(p => ABREV_POS[p]).join(" / ") || "—")}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
+    <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${esc((() => { const ps = [c.pos1, c.pos2].filter(Boolean); const t = ps.join(" / "); return !ps.length ? "Posição a definir" : t.length > 16 ? ps.map(p => ABREV_POS[p]).join(" / ") : t; })())}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
     <div class="vs-st">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
     <div class="vs-sec">Últimas rodadas · nota do grupo</div>${rod}
     <div class="vs-sec">Evolução da nota geral</div><div class="vs-graf">${graficoSerie(c.serie)}</div>
