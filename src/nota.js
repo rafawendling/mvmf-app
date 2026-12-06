@@ -39,6 +39,7 @@ function percentil(valor, lista) {
 export function faixaDe(overall, cfg) {
   if (overall == null) return "sem";
   if (overall >= Number(cfg.faixa_destaque ?? 85)) return "destaque";
+  if (!Number(cfg.cards_faixas ?? 0)) return "padrao";
   if (overall >= Number(cfg.faixa_ouro ?? 75)) return "ouro";
   if (overall >= Number(cfg.faixa_prata ?? 65)) return "prata";
   return "bronze";

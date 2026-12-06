@@ -37,7 +37,9 @@ test("cálculo: média com descarte, escala e faixas", () => {
   assert.equal(mediaVotos([1, 3, 3, 3, 5], { descartar_extremos: 1, descartar_extremos_min: 5 }), 3);
   assert.equal(mediaVotos([1, 5], { descartar_extremos: 1, descartar_extremos_min: 5 }), 3);
   assert.equal(para99(1), 40); assert.equal(para99(5), 99);
-  assert.equal(faixaDe(64, {}), "bronze"); assert.equal(faixaDe(65, {}), "prata"); assert.equal(faixaDe(80, {}), "ouro"); assert.equal(faixaDe(90, {}), "destaque");
+  assert.equal(faixaDe(64, {}), "padrao"); assert.equal(faixaDe(90, {}), "destaque");
+  const f = { cards_faixas: 1 };
+  assert.equal(faixaDe(64, f), "bronze"); assert.equal(faixaDe(65, f), "prata"); assert.equal(faixaDe(80, f), "ouro"); assert.equal(faixaDe(90, f), "destaque");
   // sem votos e sem jogos: usa a nota inicial do administrador
   const r = calcularNotas({ jogadores: [{ id: 1, nome: "A", pos_principal: "Atacante", nota_ajuste: 3 }], jogos: [], participacoes: [], votos: [], atributos: [], config: {} });
   assert.equal(r.jogadores[0].overall, 70);

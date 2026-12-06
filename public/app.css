@@ -296,3 +296,48 @@ ul.tl .num{color:var(--muted);font-weight:500}
 .cv-item input{grid-row:span 2;width:18px;height:18px}.cv-item span{font-weight:700}.cv-item small{color:var(--muted);font-size:11.5px}
 .cv-item.on{border-color:#e7a76a;background:#fff6ee}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;padding:9px 0}.chk input{width:18px;height:18px}
+
+/* ===================================================== cards: padrão (azul/verde) e destaque (noite dourada) */
+.cd.faixa-padrao{--tx:#fff;--caixa:rgba(255,255,255,.16)}
+.faixa-padrao .cd-frente{background:linear-gradient(180deg,#4aa344,#2b6e27)}
+.faixa-padrao .cd-frente .cd-brilho{background:linear-gradient(160deg,#6aa2dc 0%,#2f6fb5 60%,#2a5f9c 100%);clip-path:polygon(0 0,100% 0,100% 40%,0 56%)}
+.faixa-padrao .cd-frente::after{content:"";position:absolute;inset:0;background:#fff;clip-path:polygon(0 56%,100% 40%,100% 44.5%,0 60.5%);z-index:0}
+.faixa-padrao .cd-topo{background:rgba(20,45,80,.6)}
+.cd.faixa-destaque{--tx:#f4cf63;--caixa:rgba(244,207,99,.12)}
+.faixa-destaque .cd-face{background:radial-gradient(circle at 30% 15%,#3a3f49 0%,#1d2026 45%,#0c0d10 100%);box-shadow:inset 0 0 0 3px #f4cf63,0 0 22px rgba(244,207,99,.4),0 14px 32px rgba(0,0,0,.5)}
+.faixa-destaque .cd-brilho{background:repeating-linear-gradient(115deg,rgba(244,207,99,0) 0 22px,rgba(244,207,99,.10) 22px 24px)}
+.faixa-destaque .cd-face::before{border-color:rgba(244,207,99,.55)}
+.faixa-destaque .cd-topo{background:rgba(12,13,16,.8);box-shadow:0 0 0 1.5px #f4cf63}
+.faixa-destaque .cd-linha{background:#f4cf63;opacity:.6}
+.cd-selo{position:absolute;left:50%;transform:translateX(-50%);top:232px;z-index:4;font-size:10px;font-weight:900;letter-spacing:2px;padding:3px 10px;border-radius:999px;background:#f4cf63;color:#1d2026;white-space:nowrap}
+.cd-esc{z-index:3}
+
+/* verso (todas as cores): fundo branco, topo em diagonal verde/azul */
+.cd-face.vs{display:flex;flex-direction:column;gap:9px;padding:16px 16px 12px;background:#fff;color:#1d2026}
+.vs .vs-topo{display:flex;align-items:center;gap:10px;margin:-16px -16px 0;padding:14px 16px 16px;color:#fff;background:linear-gradient(112deg,#3f8f3a 0 64%,#fff 64% 66.5%,#2f6fb5 66.5%)}
+.vs .cd-mini{width:48px;height:48px;box-shadow:0 0 0 2px #fff}
+.vs .vs-topo b{display:block;font-size:18px;font-weight:900;text-transform:uppercase;line-height:1.1}.vs .vs-topo small{font-size:11px;font-weight:700;opacity:.8}
+.vs .cd-ov{margin-left:auto;font-size:30px;font-weight:900}
+.vs-st{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.vs-st div{border-radius:9px;padding:5px 2px;text-align:center;background:#f1f3f6}
+.vs-st b{display:block;font-size:16px;font-weight:900;line-height:1.2}.vs-st span{display:block;font-size:9px;font-weight:700;text-transform:uppercase;opacity:.7}
+.vs-sec{font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;opacity:.75;margin-top:3px}
+.vs-ult{display:flex;gap:5px;padding-top:5px}
+.vs-ult div{flex:0 0 calc((100% - 25px) / 6);position:relative;border-radius:8px;text-align:center;padding:6px 0 4px;font-weight:900;font-size:15px;color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+.vs-ult .a{background:#2f6fb5}.vs-ult .v{background:#3f8f3a}
+.vs-ult small{display:block;font-size:8.5px;font-weight:700;opacity:.95}
+.vs-ult i{position:absolute;top:-8px;right:-5px;width:16px;height:16px;border-radius:50%;font-style:normal;font-size:9px;line-height:16px;color:#1d2026;font-weight:900;box-shadow:0 0 0 1.5px #fff}
+.res-V{background:#f4cf63}.res-E{background:#c9ced8}.res-D{background:#ef8a85}
+.vs-graf{color:#1d2026}
+.vs .cd-graf{position:static;width:100%;height:auto;display:block}
+.vs .cd-vazio,.vs-vazio{position:static;font-size:11.5px;font-weight:600;opacity:.7}
+.vs-rod{margin-top:auto;text-align:center;font-size:9.5px;font-weight:800;letter-spacing:2px;opacity:.45}
+/* verso do destaque: escuro e dourado */
+.faixa-destaque .cd-face.vs{background:#15171c;color:#f4cf63}
+.faixa-destaque .vs .vs-topo{background:linear-gradient(112deg,#0c0d10 0 64%,#f4cf63 64% 65.5%,#23262d 65.5%);color:#f4cf63}
+.faixa-destaque .vs .cd-mini{box-shadow:0 0 0 2px #f4cf63}
+.faixa-destaque .vs-st div{background:rgba(244,207,99,.09)}
+.faixa-destaque .vs-graf{color:#f4cf63}
+/* faixas antigas: o verso usa o mesmo branco */
+.cd:not(.faixa-destaque) .cd-face.vs::before{border-color:rgba(29,32,38,.08)}
+.ft-prev{display:flex;justify-content:center;margin:8px 0 12px;touch-action:none;cursor:grab}

@@ -306,12 +306,13 @@ function admAvisoCiclo(ate) {
 }
 
 /* ---------------------------------------------------------------- fotos (admin) */
-const FT = { img: null, id: null, zoom: 1, x: 0, y: 0 };
+const FT = { img: null, id: null, zoom: 1, x: 0, y: 0, cards: {}, verso: false };
 async function admFotos(c) {
-  const { jogadores } = await API("GET", "/api/admin/jogadores");
+  const [{ jogadores }, cd] = await Promise.all([API("GET", "/api/admin/jogadores"), API("GET", "/api/cards").catch(() => ({}))]);
+  FT.cards = Object.fromEntries((cd.cards || []).map(x => [x.id, x]));
   const ativos = jogadores.filter(j => j.ativo);
-  c.innerHTML = `<div class="card"><p class="note">Toque em um jogador para tirar ou escolher a foto. Dica: fundo liso, do peito para cima, de frente.
-    ${ativos.filter(j => j.foto).length} de ${ativos.length} com foto.</p>
+  c.innerHTML = `<div class="card"><p class="note">Toque em um jogador para tirar ou escolher a foto. Você ajusta o zoom e a posição vendo o card.
+    Dica: fundo liso, do peito para cima, de frente. ${ativos.filter(j => j.foto).length} de ${ativos.length} com foto.</p>
     <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
     <div class="ft-grade">${ativos.map(j => `<button class="ft-item" onclick="ftEscolher(${j.id})">
       ${j.foto ? `<div class="ft-img" style="background-image:url('${esc(j.foto)}')"></div>` : `<div class="ft-img vazio">${esc(iniciais(j.nome))}</div>`}
@@ -323,32 +324,62 @@ function ftEscolher(id) { FT.id = id; const i = $("#ft-arq"); i.value = ""; i.cl
 function ftArquivo(inp) {
   const f = inp.files[0]; if (!f) return;
   const img = new Image();
-  img.onload = () => { FT.img = img; FT.zoom = 1; FT.x = 0; FT.y = 0; ftEditor(); };
+  img.onload = () => { FT.img = img; FT.zoom = 1; FT.x = 0; FT.y = 0; FT.verso = false; ftEditor(); };
   img.onerror = () => alert("Não consegui abrir essa imagem. Tente uma foto JPG ou PNG.");
   img.src = URL.createObjectURL(f);
+}
+function ftCardBase() {
+  const j = FT.jogadores.find(x => x.id === FT.id);
+  return FT.cards[j.id] || { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, goleiro: j.pos_principal === "Goleiro",
+    overall: null, faixa: "padrao", atributos: null, rodadas: [], serie: [] };
 }
 function ftEditor() {
   const j = FT.jogadores.find(x => x.id === FT.id);
   $("#ft-editor").innerHTML = `<div class="card"><h3>Foto de ${esc(j.nome)}</h3>
-    <p class="note">Ajuste para o rosto ficar no centro. A parte de baixo se mistura com o card.</p>
-    <canvas id="ft-canvas" width="480" height="504" class="ft-canvas"></canvas>
-    <label class="campo"><span>Zoom</span><input type="range" min="1" max="3" step="0.02" value="${FT.zoom}" oninput="FT.zoom=+this.value;ftDesenhar()"></label>
-    <label class="campo"><span>Esquerda ↔ direita</span><input type="range" min="-1" max="1" step="0.01" value="${FT.x}" oninput="FT.x=+this.value;ftDesenhar()"></label>
-    <label class="campo"><span>Cima ↕ baixo</span><input type="range" min="-1" max="1" step="0.01" value="${FT.y}" oninput="FT.y=+this.value;ftDesenhar()"></label>
-    <div class="form-grid"><button class="btn sec" onclick="$('#ft-editor').innerHTML=''">Cancelar</button>
+    <p class="note">Arraste a foto no card ou use os controles. O que aparece aqui é exatamente como vai ficar.</p>
+    <div class="ft-prev" id="ft-prev"></div>
+    <canvas id="ft-canvas" width="480" height="504" hidden></canvas>
+    <label class="campo"><span>Zoom</span><input type="range" id="ft-zoom" min="1" max="3" step="0.02" value="${FT.zoom}" oninput="FT.zoom=+this.value;ftDesenhar()"></label>
+    <label class="campo"><span>Esquerda ↔ direita</span><input type="range" id="ft-x" min="-1" max="1" step="0.01" value="${FT.x}" oninput="FT.x=+this.value;ftDesenhar()"></label>
+    <label class="campo"><span>Cima ↕ baixo</span><input type="range" id="ft-y" min="-1" max="1" step="0.01" value="${FT.y}" oninput="FT.y=+this.value;ftDesenhar()"></label>
+    <div class="form-grid"><button class="btn sec" id="ft-virar" onclick="FT.verso=!FT.verso;this.textContent=FT.verso?'↻ Ver frente':'↻ Ver verso';ftDesenhar()">↻ Ver verso</button>
+      <button class="btn sec" onclick="$('#ft-editor').innerHTML=''">Cancelar</button>
       ${j.foto ? `<button class="btn sec" onclick="ftExcluir()">Remover foto</button>` : ""}
       <button class="btn ok" onclick="ftSalvar()">Salvar foto</button></div><div id="ft-msg"></div></div>`;
   ftDesenhar();
+  ftArrastar();
   $("#ft-editor").scrollIntoView({ behavior: "smooth" });
 }
+let ftQuadro = 0;
 function ftDesenhar() {
   const cv = $("#ft-canvas"), g = cv.getContext("2d"), im = FT.img;
   const base = Math.max(cv.width / im.width, cv.height / im.height) * FT.zoom;
   const w = im.width * base, h = im.height * base;
-  const dx = (cv.width - w) / 2 + FT.x * Math.max(0, (w - cv.width) / 2) * -1;
-  const dy = (cv.height - h) / 2 + FT.y * Math.max(0, (h - cv.height) / 2) * -1;
+  const dx = (cv.width - w) / 2 - FT.x * Math.max(0, (w - cv.width) / 2);
+  const dy = (cv.height - h) / 2 - FT.y * Math.max(0, (h - cv.height) / 2);
   g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
   g.drawImage(im, dx, dy, w, h);
+  cancelAnimationFrame(ftQuadro);
+  ftQuadro = requestAnimationFrame(() => {
+    const c = { ...ftCardBase(), foto: cv.toDataURL("image/jpeg", 0.8) };
+    const escala = Math.min(1, (window.innerWidth - 60) / 300);
+    $("#ft-prev").innerHTML = cardHTML(c, escala).replace("onclick=\"this.classList.toggle('virado')\"", "");
+    if (FT.verso) $("#ft-prev .cd").classList.add("virado");
+  });
+}
+function ftArrastar() {
+  const alvo = $("#ft-prev");
+  let ini = null;
+  alvo.onpointerdown = e => { ini = { px: e.clientX, py: e.clientY, x: FT.x, y: FT.y }; alvo.setPointerCapture(e.pointerId); };
+  alvo.onpointermove = e => {
+    if (!ini || FT.verso) return;
+    const k = 1 / (110 * FT.zoom);
+    FT.x = Math.max(-1, Math.min(1, ini.x - (e.clientX - ini.px) * k));
+    FT.y = Math.max(-1, Math.min(1, ini.y - (e.clientY - ini.py) * k));
+    $("#ft-x").value = FT.x; $("#ft-y").value = FT.y;
+    ftDesenhar();
+  };
+  alvo.onpointerup = alvo.onpointercancel = () => { ini = null; };
 }
 async function ftSalvar() {
   const dados = $("#ft-canvas").toDataURL("image/jpeg", 0.82);

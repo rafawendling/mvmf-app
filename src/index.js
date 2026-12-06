@@ -529,7 +529,7 @@ async function cards(req, env) {
   });
   return json({
     publico: !!n.config.cards_publicos, cards: lista, craque: n.craque,
-    faixas: { prata: n.config.faixa_prata ?? 65, ouro: n.config.faixa_ouro ?? 75, destaque: n.config.faixa_destaque ?? 85 },
+    faixas: { modo: n.config.cards_faixas ? "faixas" : "destaque", prata: n.config.faixa_prata ?? 65, ouro: n.config.faixa_ouro ?? 75, destaque: n.config.faixa_destaque ?? 85 },
     siglas: { linha: ATRIBUTOS_LINHA, gol: ATRIBUTOS_GOL },
   });
 }

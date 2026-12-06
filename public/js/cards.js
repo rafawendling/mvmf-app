@@ -37,8 +37,9 @@ function frenteCard(c) {
     <div class="cd-brilho"></div>
     ${fotoHTML(c, "cd-foto")}
     <div class="cd-topo"><div class="cd-ovr">${c.overall ?? "–"}</div><div class="cd-pos">${ABREV_POS[c.pos1] || "—"}</div></div>
-    <img class="cd-esc" src="/escudo.png" alt=""><div class="cd-cores"><i class="a"></i><i class="v"></i></div>
+    <img class="cd-esc" src="/escudo.png" alt="">
     ${c.craque ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
+    ${c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
     <div class="cd-nome ${c.nome.length > 11 ? "longo" : ""}">${esc(c.nome)}</div>
     <div class="cd-sub">${esc(pos || "POSIÇÃO A DEFINIR")} · ${c.tipo === "Convidado" ? "CONVIDADO" : "FIXO"}</div>
     <div class="cd-linha"></div>
@@ -62,16 +63,17 @@ function graficoSerie(serie) {
 
 function versoCard(c) {
   const st = statsDoSite(c);
+  const dm = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
   const rod = c.rodadas.length
-    ? `<div class="cd-ultimas">${c.rodadas.map(r => `<div class="${r.time === "Azul" ? "a" : "v"}">${n1c(r.media)}<small>${r.resultado} ${r.placar}</small></div>`).join("")}</div>`
-    : `<div class="cd-vazio">Sem votações encerradas ainda.</div>`;
-  return `<div class="cd-face cd-verso">
-    <div class="cd-brilho"></div>
-    <div class="cd-cab">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${c.tipo} · ${esc([c.pos1, c.pos2].filter(Boolean).map(p => ABREV_POS[p]).join(" / ") || "—")}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
-    <div class="cd-stats">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
-    <div class="cd-sec s1">Últimas rodadas · nota do grupo</div>${rod}
-    <div class="cd-sec s2">Evolução da nota geral</div>${graficoSerie(c.serie)}
-    <div class="cd-rod">TOQUE PARA VOLTAR</div>
+    ? `<div class="vs-ult">${c.rodadas.map(r => `<div class="${r.time === "Azul" ? "a" : "v"}" title="${r.resultado === "V" ? "Vitória" : r.resultado === "E" ? "Empate" : "Derrota"} ${r.placar}">
+        <i class="res-${r.resultado}">${r.resultado}</i>${n1c(r.media)}<small>${dm(r.data)}</small></div>`).join("")}</div>`
+    : `<div class="vs-vazio">Sem votações encerradas ainda.</div>`;
+  return `<div class="cd-face cd-verso vs">
+    <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${c.tipo} · ${esc([c.pos1, c.pos2].filter(Boolean).map(p => ABREV_POS[p]).join(" / ") || "—")}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
+    <div class="vs-st">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
+    <div class="vs-sec">Últimas rodadas · nota do grupo</div>${rod}
+    <div class="vs-sec">Evolução da nota geral</div><div class="vs-graf">${graficoSerie(c.serie)}</div>
+    <div class="vs-rod">TOQUE PARA VOLTAR</div>
   </div>`;
 }
 
@@ -103,7 +105,8 @@ async function renderCards() {
     ${!d.publico ? `<div class="msg info">Só você (administrador) está vendo os cards. Para liberar para todos: Administração → Votações → Liberar cards.</div>` : ""}
     <div class="filtros">${bt("todos", "Todos")}${bt("fixos", "Fixos")}${d.cards.some(c => c.tipo === "Convidado") ? bt("convidados", "Convidados") : ""}${bt("goleiros", "Goleiros")}</div>
     <p class="note">Toque em um card para ampliar. No card ampliado, toque para ver o verso.
-      Cores: bronze até ${d.faixas.prata - 1} · prata ${d.faixas.prata}–${d.faixas.ouro - 1} · ouro ${d.faixas.ouro}–${d.faixas.destaque - 1} · destaque ${d.faixas.destaque}+.</p>
+      ${d.faixas.modo === "faixas" ? `Cores: bronze até ${d.faixas.prata - 1} · prata ${d.faixas.prata}–${d.faixas.ouro - 1} · ouro ${d.faixas.ouro}–${d.faixas.destaque - 1} · destaque ${d.faixas.destaque}+.`
+        : `Card preto e dourado: destaque (nota geral ${d.faixas.destaque} ou mais).`}</p>
     <div class="cd-grade">${lista.map(c => `<div class="cd-item" onclick="abrirCard(${c.id})">${cardHTML(c, esc_).replace("onclick=\"this.classList.toggle('virado')\"", "")}</div>`).join("")}</div>`;
 }
 
