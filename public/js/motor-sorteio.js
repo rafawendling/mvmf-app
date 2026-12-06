@@ -80,6 +80,11 @@
       for (const s of SIGLAS) dif += Math.abs(soma(A, j => j.attrs?.[s] ?? j.nota) - soma(B, j => j.attrs?.[s] ?? j.nota));
       c += ctx.equilibrarAtributos * dif / SIGLAS.length;
     }
+    // desempate: canhotos divididos entre os times (ambidestros não contam)
+    if (ctx.pesoPe) {
+      const cA = A.filter(j => j.pe === "Canhoto").length, cB = B.filter(j => j.pe === "Canhoto").length;
+      c += ctx.pesoPe * Math.max(0, Math.abs(cA - cB) - ((cA + cB) % 2));
+    }
     // evitar repetir a divisão da semana anterior
     const comLado = [...A, ...B].filter(j => ctx.ultimoLado[j.id]);
     if (comLado.length >= 6) {
@@ -123,12 +128,13 @@
    * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
    * @param {boolean} o.rodizio   rodízio do banco (jogador.foiReserva = reserva no jogo anterior)
    * @param {number} o.dividirConvidados  peso para espalhar convidados (0 = desligado)
+   * @param {number} o.pesoPe     desempate pelo pé: divide os canhotos (jogador.pe; padrão 0,6)
    * @param {number} o.equilibrarAtributos peso para equilibrar cada atributo (jogador.attrs em 1–5; 0 = desligado)
    */
   function sortear(o) {
     const rng = o.rng || rngPadrao;
     const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {}, pesoPref: o.pesoPref ?? 1.5,
-      dividirConvidados: o.dividirConvidados || 0, equilibrarAtributos: o.equilibrarAtributos || 0 };
+      dividirConvidados: o.dividirConvidados || 0, equilibrarAtributos: o.equilibrarAtributos || 0, pesoPe: o.pesoPe ?? 0.6 };
     const avisos = [];
     const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
     let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);

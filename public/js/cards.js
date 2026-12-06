@@ -32,7 +32,7 @@ function statsDoSite(c) {
 function frenteCard(c) {
   const ordem = c.goleiro ? ORDEM_GOL : ORDEM_LINHA;
   const attrs = ordem.map(s => `<div title="${SIGLAS_NOME[s]}"><b>${c.atributos && c.atributos[s] != null ? c.atributos[s] : "–"}</b><span>${s === "PES" ? "PÉS" : s}</span></div>`).join("");
-  const pos = [c.pos1, c.pos2].filter(Boolean).map(p => p.toUpperCase()).join(" · ");
+  const pos = [c.pos1, c.pe].filter(Boolean).map(p => p.toUpperCase()).join(" · ");
   return `<div class="cd-face cd-frente">
     <div class="cd-brilho"></div>
     ${fotoHTML(c, "cd-foto")}
@@ -69,7 +69,7 @@ function versoCard(c) {
         <i class="res-${r.resultado}">${r.resultado}</i><small class="d">${dm(r.data)}</small>${n1c(r.media)}<small>${r.placar}</small></div>`).join("")}</div>`
     : `<div class="vs-vazio">Sem votações encerradas ainda.</div>`;
   return `<div class="cd-face cd-verso vs">
-    <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${esc((() => { const ps = [c.pos1, c.pos2].filter(Boolean); const t = ps.join(" / "); return !ps.length ? "Posição a definir" : t.length > 16 ? ps.map(p => ABREV_POS[p]).join(" / ") : t; })())}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
+    <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${esc([c.pos1 || "Posição a definir", c.pe].filter(Boolean).join(" · "))}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
     <div class="vs-st">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
     <div class="vs-sec">Últimas rodadas · nota do grupo</div>${rod}
     <div class="vs-sec">Evolução da nota geral</div><div class="vs-graf">${graficoSerie(c.serie)}</div>

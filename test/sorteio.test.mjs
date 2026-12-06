@@ -130,3 +130,12 @@ test("time fixo, grupo, convidados espalhados e rodízio do banco", () => {
     assert.ok(t.titulares.some(j => j.id === 7), `semente ${s}`);
   }
 });
+
+test("pé preferencial: com notas iguais, os canhotos ficam divididos", () => {
+  for (let s = 1; s <= 12; s++) {
+    const js = elenco(12).map(j => ({ ...j, nota: 3, pos1: "Ala", pe: j.id <= 2 ? "Canhoto" : j.id === 3 ? "Ambidestro" : "Destro" }));
+    const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 800 });
+    const cA = r.azul.linha.filter(j => j.pe === "Canhoto").length;
+    assert.equal(cA, 1, `semente ${s}: ${cA} canhotos no Azul`);
+  }
+});

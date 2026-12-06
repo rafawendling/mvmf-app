@@ -127,6 +127,7 @@ async function rotear(req, env, url) {
     if (rec === "jogadores" && m === "GET" && !id) return adminListarJogadores(env);
     if (rec === "jogadores" && m === "POST" && !id) return adminSalvarJogador(env, null, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id && acao === "card") return adminMarcarCard(env, +id, await corpo(req));
+    if (rec === "jogadores" && m === "PUT" && id && acao === "pe") return adminMarcarPe(env, +id, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id) return adminSalvarJogador(env, +id, await corpo(req));
     if (rec === "jogos" && m === "GET" && id) return adminLerJogo(env, id);
     if (rec === "jogos" && m === "PUT" && id) return adminSalvarJogo(env, id, await corpo(req));
@@ -306,15 +307,16 @@ async function adminSalvarJogador(env, id, b) {
   const pos = v => (v ? (POSICOES.includes(v) ? v : falha(400, `Posição inválida: ${v}`)) : null);
   const p1 = pos(b.pos_principal);
   // a nota do administrador é gravada só pela rota /api/admin/notas
-  const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1, b.joga_no_gol || p1 === "Goleiro" ? 1 : 0, b.card_convidado ? 1 : 0];
+  const pe = b.pe ? (PES.includes(b.pe) ? b.pe : falha(400, `Pé inválido: ${b.pe}`)) : null;
+  const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1, b.joga_no_gol || p1 === "Goleiro" ? 1 : 0, b.card_convidado ? 1 : 0, pe];
   try {
     if (id) {
       await env.DB.prepare(
-        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, joga_no_gol=?, card_convidado=? WHERE id=?"
+        "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, joga_no_gol=?, card_convidado=?, pe=? WHERE id=?"
       ).bind(...vals, id).run();
     } else {
       const r = await env.DB.prepare(
-        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, joga_no_gol, card_convidado) VALUES (?,?,?,?,?,?,?,?)"
+        "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, joga_no_gol, card_convidado, pe) VALUES (?,?,?,?,?,?,?,?,?)"
       ).bind(...vals).run();
       id = r.meta.last_row_id;
     }
@@ -325,6 +327,12 @@ async function adminSalvarJogador(env, id, b) {
   return json({ ok: true, id });
 }
 
+const PES = ["Destro", "Canhoto", "Ambidestro"];
+async function adminMarcarPe(env, id, b) {
+  const pe = b.pe ? (PES.includes(b.pe) ? b.pe : falha(400, "Pé inválido.")) : null;
+  await env.DB.prepare("UPDATE jogadores SET pe = ? WHERE id = ?").bind(pe, id).run();
+  return json({ ok: true });
+}
 async function adminMarcarCard(env, id, b) {
   await env.DB.prepare("UPDATE jogadores SET card_convidado = ? WHERE id = ?").bind(b.card ? 1 : 0, id).run();
   return json({ ok: true });
@@ -460,7 +468,7 @@ async function adminDadosSorteio(env, data) {
   if (data) dataValida(data);
   const dia = data || new Date().toISOString().slice(0, 10);
   const [jog, regras, cfg, ant] = await env.DB.batch([
-    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, nota_ajuste, ativo FROM jogadores WHERE ativo = 1 ORDER BY nome"),
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, nota_ajuste, ativo, pe FROM jogadores WHERE ativo = 1 ORDER BY nome"),
     env.DB.prepare("SELECT jogador1_id, jogador2_id, extra, regra FROM regras_sorteio"),
     env.DB.prepare("SELECT chave, valor FROM config"),
     env.DB.prepare(
@@ -494,7 +502,7 @@ async function lerConfigObj(env) {
 async function notasAtuais(env) {
   const agoraIso = agora();
   const [jog, jogos, part, votos, ciclo, cfg] = await env.DB.batch([
-    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, nota_ajuste, foto, ativo, card_convidado FROM jogadores"),
+    env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, nota_ajuste, foto, ativo, card_convidado, pe FROM jogadores"),
     env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'finalizado' ORDER BY data"),
     env.DB.prepare("SELECT p.jogo_id, p.jogador_id, p.time, p.goleiro, p.gols, p.gols_contra FROM participacoes p JOIN jogos j ON j.id = p.jogo_id WHERE j.status = 'finalizado'"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agoraIso),
@@ -519,7 +527,7 @@ async function cards(req, env) {
   const temCard = j => j.ativo && (j.tipo === "Fixo" || j.card_convidado);
   const lista = n.jogadores.filter(x => temCard(cad.get(x.id))).map(x => {
     const j = cad.get(x.id);
-    const c = { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, foto: j.foto,
+    const c = { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, pe: j.pe, foto: j.foto,
       goleiro: j.pos_principal === "Goleiro", overall: x.overall, faixa: x.faixa, atributos: x.atributos,
       votantesAtributos: x.votantesAtributos,
       rodadas: x.rodadas.map(r => ({ data: r.data, media: Math.round(r.media * 10) / 10, time: r.time, resultado: r.resultado, placar: r.placar })),

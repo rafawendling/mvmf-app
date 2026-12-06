@@ -162,6 +162,13 @@ test("lançamento de jogo: escalação, finalização, jogador novo e exclusão"
   const grupo = r.corpo.regras.find(x => x.regra === "grupo_espalhado");
   assert.deepEqual(grupo.ids, ids);
   assert.equal(r.corpo.regras.find(x => x.regra === "pref_azul").b, null);
+  // pé preferencial
+  r = await chamar("PUT", `/api/admin/jogadores/${ids[0]}/pe`, { pe: "Canhoto" }, ck);
+  assert.equal(r.status, 200);
+  r = await chamar("PUT", `/api/admin/jogadores/${ids[0]}/pe`, { pe: "Esquerdo" }, ck);
+  assert.equal(r.status, 400);
+  r = await chamar("GET", "/api/admin/sorteio?data=2026-12-19", null, ck);
+  assert.equal(r.corpo.jogadores.find(j => j.id === ids[0]).pe, "Canhoto");
   r = await chamar("PUT", "/api/admin/config", { min_presenca: "0.25" }, ck);
   assert.equal((await chamar("GET", "/api/publico/dados")).corpo.config.min_presenca, 0.25);
 });

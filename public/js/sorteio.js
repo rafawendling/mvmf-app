@@ -23,7 +23,7 @@ const SR = (() => {
     return ids.map(jog).filter(Boolean).map(j => ({
       id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria,
       nota: j.nota_sorteio ?? media, semNota: j.nota_sorteio == null, jogaNoGol: !!j.joga_no_gol, jogouUltimo: jogou.has(j.id),
-      foiReserva: reserva.has(j.id), attrs: j.atributos || null,
+      foiReserva: reserva.has(j.id), attrs: j.atributos || null, pe: j.pe || null,
     }));
   }
 
@@ -154,6 +154,7 @@ const SR = (() => {
         regras: B.regras, ultimoLado, potes: B.config.qtd_potes || 3, linhaPorTime: B.config.jogadores_linha || 6,
         pesoPref: B.config.peso_regra_preferencial ?? 1.5, rodizio: !!B.config.rodizio_banco,
         dividirConvidados: B.config.dividir_convidados || 0, equilibrarAtributos: B.config.equilibrar_atributos || 0,
+        pesoPe: B.config.peso_pe ?? 0.6,
       });
       E.times = {};
       for (const [k, nome] of [["azul", "Azul"], ["verde", "Verde"]]) {
