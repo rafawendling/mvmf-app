@@ -168,6 +168,7 @@ async function admJogadores(c, editar) {
         <label class="campo"><span>Celular com DDD</span><input id="fj-cel" type="tel" value="${esc(formatarCel(j?.celular))}" placeholder="51 99999-8888"></label>
         <label class="campo"><span>Posição principal</span><select id="fj-p1">${opt(j?.pos_principal, POSICOES)}</select></label>
         <label class="campo"><span>Posição secundária</span><select id="fj-p2">${opt(j?.pos_secundaria, POSICOES)}</select></label>
+        <label class="campo"><span>Card (convidado frequente)?</span><select id="fj-card"><option value="0">Não</option><option value="1" ${j?.card_convidado ? "selected" : ""}>Sim</option></select></label>
         <label class="campo"><span>Também joga no gol?</span><select id="fj-gol"><option value="0">Não</option><option value="1" ${j?.joga_no_gol ? "selected" : ""}>Sim</option></select></label>
         <label class="campo"><span>Situação</span><select id="fj-ativo"><option value="1">Ativo</option><option value="0" ${j && !j.ativo ? "selected" : ""}>Inativo</option></select></label>
       </div>
@@ -185,7 +186,7 @@ async function admJogadores(c, editar) {
 }
 async function admSalvarJogador(id) {
   const b = { nome: $("#fj-nome").value, tipo: $("#fj-tipo").value, celular: $("#fj-cel").value, pos_principal: $("#fj-p1").value,
-    pos_secundaria: $("#fj-p2").value, joga_no_gol: $("#fj-gol").value === "1", ativo: $("#fj-ativo").value === "1" };
+    pos_secundaria: $("#fj-p2").value, joga_no_gol: $("#fj-gol").value === "1", card_convidado: $("#fj-card").value === "1", ativo: $("#fj-ativo").value === "1" };
   try {
     await API(id ? "PUT" : "POST", "/api/admin/jogadores" + (id ? "/" + id : ""), b);
     await renderAdmin("jogadores");
@@ -219,7 +220,10 @@ async function admSalvarNotas() {
 
 /* ---------------------------------------------------------------- votações (admin) */
 async function admVotacoes(c) {
-  const [v, cfg] = await Promise.all([API("GET", "/api/admin/votacoes"), API("GET", "/api/admin/config")]);
+  const [v, cfg, jg] = await Promise.all([API("GET", "/api/admin/votacoes"), API("GET", "/api/admin/config"), API("GET", "/api/admin/jogadores")]);
+  const total = typeof S !== "undefined" && S ? S.total : 0;
+  const convs = jg.jogadores.filter(j => j.ativo && j.tipo === "Convidado").sort((a, b) => b.jogos - a.jogos || a.nome.localeCompare(b.nome, "pt-BR"));
+  const fixos = jg.jogadores.filter(j => j.ativo && j.tipo === "Fixo").length;
   const conf = Object.fromEntries(cfg.config.map(x => [x.chave, x.valor]));
   const publico = conf.cards_publicos === "1";
   const fmt = iso => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -230,7 +234,12 @@ async function admVotacoes(c) {
   <div class="card"><h3>Cards</h3>
     <p class="note">${publico ? "Os cards estão <b>liberados para todos</b>." : "Os cards estão <b>visíveis só para você</b>. Confira as notas e as fotos antes de liberar."}</p>
     <button class="btn ${publico ? "sec" : "ok"}" onclick="admCardsPublicos(${publico ? 0 : 1})">${publico ? "Esconder cards" : "Liberar cards para todos"}</button>
-    <button class="btn sec" onclick="abrirAba('cards')">Ver cards</button></div>
+    <button class="btn sec" onclick="abrirAba('cards')">Ver cards</button>
+    <h4>Quem tem card</h4>
+    <p class="note">Os ${fixos} fixos têm card. Marque os convidados que jogam com frequência para eles terem card também
+      (e entrarem na avaliação de atributos). Os outros convidados continuam recebendo notas das rodadas e entrando no sorteio.</p>
+    <div class="cv-lista">${convs.map(j => `<label class="cv-item ${j.card_convidado ? "on" : ""}"><input type="checkbox" ${j.card_convidado ? "checked" : ""} onchange="admCardConvidado(${j.id}, this.checked)">
+      <span class="conv">${esc(j.nome)}</span><small>${j.jogos} jogo${j.jogos === 1 ? "" : "s"}${total ? ` · ${Math.round(100 * j.jogos / total)}%` : ""}</small></label>`).join("")}</div></div>
   <div class="card"><h3>Notas das rodadas</h3>
     <p class="note">Ao finalizar um jogo em “Lançar jogo”, a votação abre sozinha por ${v.config.votacao_prazo_horas} horas. Só os fixos que jogaram votam.
       A nota só conta depois que a votação encerra. Você vê quem falta votar, nunca o voto de ninguém.</p>
@@ -250,6 +259,9 @@ async function admVotacoes(c) {
       ? `<button class="btn sec" onclick="admCiclo('encerrar', ${ciclo.id})">Encerrar avaliação agora</button> <button class="btn sec" onclick="admAvisoCiclo('${ciclo.fim}')">📋 Aviso para o WhatsApp</button>`
       : `<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}
     <div id="vt-adm-msg"></div></div>`;
+}
+async function admCardConvidado(id, on) {
+  try { await API("PUT", `/api/admin/jogadores/${id}/card`, { card: on ? 1 : 0 }); CARDS.dados = null; renderAdmin("votacoes"); } catch (e) { alert(e.message); }
 }
 async function admCardsPublicos(v) { await API("PUT", "/api/admin/config", { cards_publicos: v }); CARDS.dados = null; renderAdmin("votacoes"); }
 async function admVotacao(id, acao) {

@@ -101,7 +101,7 @@ async function renderCards() {
   const bt = (k, t) => `<button class="pill ${f === k ? "on" : ""}" onclick="CARDS.filtro='${k}';renderCards()">${t}</button>`;
   alvo.innerHTML = `
     ${!d.publico ? `<div class="msg info">Só você (administrador) está vendo os cards. Para liberar para todos: Administração → Votações → Liberar cards.</div>` : ""}
-    <div class="filtros">${bt("todos", "Todos")}${bt("fixos", "Fixos")}${bt("convidados", "Convidados")}${bt("goleiros", "Goleiros")}</div>
+    <div class="filtros">${bt("todos", "Todos")}${bt("fixos", "Fixos")}${d.cards.some(c => c.tipo === "Convidado") ? bt("convidados", "Convidados") : ""}${bt("goleiros", "Goleiros")}</div>
     <p class="note">Toque em um card para ampliar. No card ampliado, toque para ver o verso.
       Cores: bronze até ${d.faixas.prata - 1} · prata ${d.faixas.prata}–${d.faixas.ouro - 1} · ouro ${d.faixas.ouro}–${d.faixas.destaque - 1} · destaque ${d.faixas.destaque}+.</p>
     <div class="cd-grade">${lista.map(c => `<div class="cd-item" onclick="abrirCard(${c.id})">${cardHTML(c, esc_).replace("onclick=\"this.classList.toggle('virado')\"", "")}</div>`).join("")}</div>`;

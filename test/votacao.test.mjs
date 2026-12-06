@@ -108,7 +108,12 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   r = await chamar("GET", "/api/cards", null, jair.ck);
   assert.equal(r.corpo.publico, false);
   r = await chamar("GET", "/api/cards", null, ckAdm);
-  assert.ok(r.corpo.cards.length > 30);
+  assert.ok(r.corpo.cards.length > 15);
+  assert.ok(r.corpo.cards.every(c => c.tipo === "Fixo"), "só fixos têm card por padrão");
+  // convidado frequente marcado ganha card
+  const idMarcos = (await chamar("GET", "/api/admin/jogadores", null, ckAdm)).corpo.jogadores.find(j => j.nome === "Marcos").id;
+  await chamar("PUT", `/api/admin/jogadores/${idMarcos}/card`, { card: 1 }, ckAdm);
+  r = await chamar("GET", "/api/cards", null, ckAdm);
   let cMarcos = r.corpo.cards.find(c => c.nome === "Marcos");
   assert.equal(cMarcos.rodadas.filter(x => x.data === hoje).length, 0, "votação aberta não entra na nota");
 
@@ -130,6 +135,7 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   r = await chamar("POST", "/api/admin/ciclos", null, ckAdm);
   assert.equal(r.status, 409);
   r = await chamar("GET", "/api/votacao", null, jair.ck);
+  assert.ok(r.corpo.ciclo.jogadores.every(j => j.tipo === "Fixo" || j.nome === "Marcos"), "avaliação só de quem tem card");
   const alvo = r.corpo.ciclo.jogadores.find(j => j.nome === "Rodrigo");
   assert.deepEqual(alvo.atributos.map(a => a[0]), ["REF", "ELA", "POS", "SAI", "REP", "PES"], "goleiro tem atributos de goleiro");
   r = await chamar("PUT", `/api/votacao/atributos/${alvo.id}`, { notas: { FIN: 3 } }, jair.ck);
