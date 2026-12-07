@@ -276,7 +276,10 @@ async function admCardConvidado(id, on) {
 async function admCardsPublicos(v) { await API("PUT", "/api/admin/config", { cards_publicos: v }); CARDS.dados = null; renderAdmin("votacoes"); }
 async function admVotacao(id, acao) {
   if (acao === "encerrar" && !confirm("Encerrar a votação agora? As notas passam a contar e ninguém mais vota neste jogo.")) return;
-  try { await API("POST", `/api/admin/votacoes/${id}/${acao}`); CARDS.dados = null; renderAdmin("votacoes"); } catch (e) { alert(e.message); }
+  try {
+    await API("POST", `/api/admin/votacoes/${id}/${acao}`); CARDS.dados = null; renderAdmin("votacoes");
+    if (acao === "encerrar" && typeof iniciarEstatisticas === "function") iniciarEstatisticas();
+  } catch (e) { alert(e.message); }
 }
 function campoPrazo(fimAtual) {
   const sem = fimAtual && fimAtual.startsWith("9999");

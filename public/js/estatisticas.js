@@ -42,7 +42,9 @@ async function carregar(){
     const ls = linhas.filter(l => l.data === d);
     const gA = ls.filter(l => l.time === "Azul").reduce((s, l) => s + l.gols, 0) + ls.filter(l => l.time === "Verde").reduce((s, l) => s + l.og, 0);
     const gV = ls.filter(l => l.time === "Verde").reduce((s, l) => s + l.gols, 0) + ls.filter(l => l.time === "Azul").reduce((s, l) => s + l.og, 0);
-    return { n: i + 1, d, date: serialToDate(d), gA, gV, venc: gA > gV ? "Azul" : gV > gA ? "Verde" : "Empate", linhas: ls };
+    const jg = D.jogos.find(x => x.status === "finalizado" && serial(x.data) === d);
+    const craques = (D.craques || []).filter(c => jg && c.jogo_id === jg.id).map(c => ({ ...c, nome: nomeDe[c.jogador_id] }));
+    return { n: i + 1, d, id: jg?.id, date: serialToDate(d), gA, gV, venc: gA > gV ? "Azul" : gV > gA ? "Verde" : "Empate", linhas: ls, craques };
   });
   const jogoDe = Object.fromEntries(jogos.map(j => [j.d, j]));
   const total = jogos.length;
@@ -80,6 +82,7 @@ async function carregar(){
     G_.pts = G_.v * 3 + G_.e; G_.aprov = G_.j ? G_.pts / (G_.j * 3) : 0; G_.media = G_.j ? G_.gs / G_.j : 0;
     G_.pres = total ? G_.j / total : 0; G_.ok = G_.j > 0 && G_.j >= minJogos - 1e-9;
     p.jt = L_.j + G_.j;
+    p.craques = (D.craques || []).filter(c => nomeDe[c.jogador_id] === p.nome).length;
     return p;
   });
   S = { linhas, jogos, total, minPct, minJogos, players, avisos: [...new Set(avisos)] };
@@ -176,6 +179,7 @@ function renderDestaques(){
     top5("Mais vitórias", "🏆", linha().sort(by(desc(p => p.L.v), desc(p => p.L.aprov))), p => p.L.v) +
     top5("Mais derrotas", "💥", linha().sort(by(desc(p => p.L.d))), p => p.L.d) +
     top5("Melhor média de gols", "🎯", ok.sort(by(desc(p => p.L.gpj))), p => dec(p.L.gpj)) +
+    (S.players.some(p => p.craques) ? top5("Craque da rodada", "⭐", S.players.filter(p => p.craques).sort(by(desc(p => p.craques), desc(p => p.L.aprov))), p => p.craques) : "") +
     top5("Mais presentes", "📅", S.players.filter(p => p.jt).sort(by(desc(p => p.jt))), p => `${p.jt} de ${S.total}`) +
     `<div class="card top5"><h3><span class="ico">📌</span>Recordes</h3><ol style="list-style:none;padding:0">
       ${maiorGoleada ? `<li class="rec"><span>Maior diferença</span><b>${j(maiorGoleada)}</b></li>` : ""}
@@ -203,9 +207,11 @@ function renderJogos(){
   $("#lista-jogos").innerHTML = [...S.jogos].reverse().map(g => {
     const a = g.linhas.filter(l => l.time === "Azul").sort((x, y) => y.gol - x.gol);
     const v = g.linhas.filter(l => l.time === "Verde").sort((x, y) => y.gol - x.gol);
-    return `<details class="game"><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}</div>
-      <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div></summary>
-      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div></details>`;
+    const cq = g.craques.length ? `<div class="cq">⭐ Craque da rodada: ${g.craques.map(c => `<b>${esc(c.nome)}</b>`).join(" e ")}</div>` : "";
+    return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}</div>
+      <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div>
+      ${cq}</summary>
+      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div><div class="jogo-craque"></div></details>`;
   }).join("");
 }
 
@@ -229,7 +235,7 @@ function abrirJogador(nome){
   const m = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   let h = "";
   if (p.L.j) h += `<h3>Na linha</h3><div class="mini">${m(p.L.j, "jogos")}${m(p.L.gols, "gols")}${m(p.L.pts, "pontos")}${m(pct(p.L.aprov), "aproveit.")}
-    ${m(`${p.L.v}-${p.L.e}-${p.L.d}`, "V-E-D")}${m(dec(p.L.gpj), "gols/jogo")}${m(pct(p.L.pres), "presença")}${m(p.og, "gols contra")}</div>`;
+    ${m(`${p.L.v}-${p.L.e}-${p.L.d}`, "V-E-D")}${m(dec(p.L.gpj), "gols/jogo")}${m(pct(p.L.pres), "presença")}${m(p.og, "gols contra")}${p.craques ? m("⭐ " + p.craques, "craque da rodada") : ""}</div>`;
   if (p.G.j) h += `<h3>No gol 🧤</h3><div class="mini">${m(p.G.j, "jogos")}${m(p.G.pts, "pontos")}${m(pct(p.G.aprov), "aproveit.")}${m(dec(p.G.media), "gols sofr./jogo")}</div>`;
   h += `<h3>Jogos</h3><div class="tbl"><table><thead><tr><th>Data</th><th>Time</th><th>Placar</th><th>Res.</th><th>Gols</th></tr></thead><tbody>${
     [...p.hist].reverse().map(x => `<tr><td>${fmtData(x.jogo.date)}</td><td><span class="badge ${x.time === "Azul" ? "az" : "vd"}">${x.time}${x.gol ? " 🧤" : ""}</span></td>

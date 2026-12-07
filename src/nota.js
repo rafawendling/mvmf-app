@@ -46,6 +46,37 @@ export function faixaDe(overall, cfg) {
 }
 
 /**
+ * Craque de cada rodada com votação encerrada: maior média do grupo (empate: todos os empatados).
+ * Só conta quem recebeu pelo menos max(3, votos_min) votos.
+ * @returns [{jogo_id, data, jogador_id, media, votos, time, gols, placar}] em ordem de data
+ */
+export function craquesDasRodadas({ jogos, participacoes, votos, config = {} }) {
+  const minV = Math.max(3, Number(config.votos_min ?? 3));
+  const porJogo = new Map();
+  for (const v of votos || []) {
+    const m = porJogo.get(v.jogo_id) || porJogo.set(v.jogo_id, new Map()).get(v.jogo_id);
+    (m.get(v.avaliado_id) || m.set(v.avaliado_id, []).get(v.avaliado_id)).push(v.nota);
+  }
+  const out = [];
+  for (const jg of [...jogos].sort((a, b) => a.data.localeCompare(b.data))) {
+    const m = porJogo.get(jg.id); if (!m) continue;
+    const ps = participacoes.filter(p => p.jogo_id === jg.id);
+    const g = t => ps.filter(p => p.time === t).reduce((s, p) => s + (p.gols || 0), 0) + ps.filter(p => p.time !== t).reduce((s, p) => s + (p.gols_contra || 0), 0);
+    const placar = { Azul: [g("Azul"), g("Verde")], Verde: [g("Verde"), g("Azul")] };
+    const medias = [];
+    for (const [id, ns] of m) if (ns.length >= minV) medias.push({ id, media: mediaVotos(ns, config), votos: ns.length });
+    if (!medias.length) continue;
+    const max = Math.max(...medias.map(x => x.media));
+    for (const x of medias.filter(x => Math.abs(x.media - max) < 1e-9)) {
+      const p = ps.find(q => q.jogador_id === x.id); if (!p) continue;
+      out.push({ jogo_id: jg.id, data: jg.data, jogador_id: x.id, media: Math.round(x.media * 100) / 100, votos: x.votos,
+        time: p.time, gols: p.gols || 0, placar: placar[p.time].join("×") });
+    }
+  }
+  return out;
+}
+
+/**
  * @param d.jogadores     [{id, nome, tipo, pos_principal, nota_ajuste}]
  * @param d.jogos         jogos finalizados [{id, data}]
  * @param d.participacoes [{jogo_id, jogador_id, time, goleiro, gols, gols_contra}]
@@ -192,18 +223,8 @@ export function calcularNotas(d) {
     });
   }
 
-  // craque da última rodada encerrada (mínimo de 3 votos)
-  const comVoto = jogos.filter(j => porJogo.get(j.id).some(p => votosPor.has(`${j.id}:${p.jogador_id}`)));
-  let craque = null;
-  if (comVoto.length) {
-    const jg = comVoto[comVoto.length - 1];
-    let melhor = -1;
-    for (const p of porJogo.get(jg.id)) {
-      const vs = votosPor.get(`${jg.id}:${p.jogador_id}`);
-      if (!vs || vs.length < Math.max(3, minVotos)) continue;
-      const m = mediaVotos(vs, cfg);
-      if (m > melhor) { melhor = m; craque = { jogador_id: p.jogador_id, jogo_id: jg.id, data: jg.data, media: m }; }
-    }
-  }
-  return { jogadores: res, craque };
+  const craques = craquesDasRodadas({ jogos, participacoes: d.participacoes, votos: d.votos, config: cfg });
+  const dataUltimo = craques.length ? craques[craques.length - 1].data : null;
+  const craque = craques.filter(c => c.data === dataUltimo);
+  return { jogadores: res, craque: craque[0] || null, craquesUltima: craque, craques };
 }

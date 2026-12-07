@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { criarD1 } from "./d1-local.mjs";
-import { calcularNotas, mediaVotos, para99, faixaDe } from "../src/nota.js";
+import { calcularNotas, craquesDasRodadas, mediaVotos, para99, faixaDe } from "../src/nota.js";
 
 function ambiente() {
   const DB = criarD1();
@@ -52,6 +52,12 @@ test("cálculo: média com descarte, escala e faixas", () => {
   assert.equal(s.length, 2);
   assert.ok(s[1].overall - s[0].overall <= 3, "subiu no máximo 3 pontos");
   assert.equal(n.craque.jogador_id, 1);
+  // craques acumulados, com empate
+  const cq = craquesDasRodadas({ jogos, participacoes: ps, config: {}, votos: [
+    ...[5, 5, 4].map(nota => ({ jogo_id: 1, avaliado_id: 1, nota })), ...[5, 4, 5].map(nota => ({ jogo_id: 1, avaliado_id: 2, nota })),
+    ...[4, 4, 4].map(nota => ({ jogo_id: 2, avaliado_id: 1, nota })), ...[3, 3, 3].map(nota => ({ jogo_id: 2, avaliado_id: 2, nota })) ] });
+  assert.deepEqual(cq.map(c => [c.jogo_id, c.jogador_id]), [[1, 1], [1, 2], [2, 1]]);
+  assert.equal(cq[2].placar, "5×0"); assert.equal(cq[2].time, "Azul"); assert.equal(cq[2].gols, 5);
   // menos votos que o mínimo: a rodada não conta
   const n2 = calcularNotas({ jogadores: [{ id: 1, pos_principal: "Atacante" }, { id: 2, pos_principal: "Defesa" }], jogos, participacoes: ps, votos: votos.slice(0, 2), atributos: [], config: { votos_min: 3 } });
   assert.equal(n2.jogadores[0].rodadas.length, 0);
@@ -130,6 +136,7 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   assert.equal(cMarcos.rodadas.at(-1).media, 5);
   assert.ok(!("partes" in cMarcos), "detalhe da nota só para o admin");
   assert.equal(r.corpo.craque, null, "craque exige 3 votos");
+  assert.deepEqual((await chamar("GET", "/api/publico/dados")).corpo.craques, []);
 
   // ciclo de atributos
   r = await chamar("POST", "/api/admin/ciclos", { fim: "2020-01-01T00:00:00Z" }, ckAdm);

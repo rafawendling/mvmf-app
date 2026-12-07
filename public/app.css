@@ -328,7 +328,7 @@ ul.tl .num{color:var(--muted);font-weight:500}
 .vs-ult small{display:block;font-size:8.5px;font-weight:700;opacity:.95;line-height:1.2}
 .vs-ult small.d{font-size:8px;opacity:.8;margin-bottom:1px}
 .vs-ult i{position:absolute;top:-9px;left:50%;margin-left:-8px;width:16px;height:16px;border-radius:50%;font-style:normal;font-size:9px;line-height:16px;color:#1d2026;font-weight:900;box-shadow:0 0 0 1.5px #fff}
-.res-V{background:#f4cf63}.res-E{background:#c9ced8}.res-D{background:#ef8a85}
+.vs-ult i.res-V{background:#f4cf63}.vs-ult i.res-E{background:#c9ced8}.vs-ult i.res-D{background:#ef8a85}
 .vs-graf{color:#1d2026}
 .vs .cd-graf{position:static;width:100%;height:auto;display:block}
 .vs .cd-vazio,.vs-vazio{position:static;font-size:11.5px;font-weight:600;opacity:.7}
@@ -358,3 +358,25 @@ ul.tl .num{color:var(--muted);font-weight:500}
 .cd.virado .cd-frente{visibility:hidden}
 .cd.virado .cd-verso{visibility:visible}
 .cd-frente .cd-foto{left:43px;transform:none}
+
+/* craque da rodada: metalizado + raios, bordas douradas, cor do time em que jogou */
+.cd.faixa-craque{--tx:#fff;--caixa:rgba(255,255,255,.15)}
+.faixa-craque .cd-frente{box-shadow:0 0 0 3px #f4cf63,0 0 20px rgba(244,207,99,.45),0 14px 32px rgba(0,0,0,.4)}
+.faixa-craque.t-azul .cd-frente{background:linear-gradient(125deg,#0c2a50 0%,#2f6fb5 22%,#b9d5f3 38%,#3b78bd 50%,#0e2f5a 70%,#7fa9da 88%,#1a4a85 100%)}
+.faixa-craque.t-verde .cd-frente{background:linear-gradient(125deg,#06331a 0%,#1f7a3a 22%,#9fe0a8 38%,#2a8f45 50%,#07391d 70%,#6cc27c 88%,#14592b 100%)}
+.faixa-craque .cd-frente::before{border-color:rgba(244,207,99,.75)}
+.faixa-craque .cd-frente .cd-brilho{display:none}
+.cd-raios{position:absolute;inset:0;z-index:0;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 30%,rgba(255,255,255,.17) 0 7deg,rgba(255,255,255,0) 7deg 18deg)}
+.faixa-craque .cd-topo{box-shadow:0 0 0 1.5px #f4cf63}
+.faixa-craque.t-azul .cd-topo{background:rgba(10,30,60,.6)}.faixa-craque.t-verde .cd-topo{background:rgba(6,40,20,.6)}
+.faixa-craque .cd-frente .cd-foto{box-shadow:0 0 0 3px #f4cf63,0 6px 16px rgba(0,0,0,.4)}
+.faixa-craque .cd-esc{box-shadow:0 0 0 2px #f4cf63}
+.faixa-craque .cd-linha{background:#f4cf63;opacity:.8}
+.faixa-craque .cd-selo{background:linear-gradient(90deg,#e9bf4b,#fff0b8,#e9bf4b);color:#2b1d05;font-size:9.5px;letter-spacing:1.5px}
+.faixa-craque .cd-sub b{font-weight:900}
+.faixa-craque .cd-face.vs{box-shadow:0 0 0 3px #f4cf63}
+.cq-bloco{margin:6px 0 18px}.cq-bloco h3{margin:0 0 10px;font-size:16px}
+.cq-cards{display:flex;flex-wrap:wrap;gap:18px;justify-content:center}
+.cq-item{display:flex;flex-direction:column;align-items:center;gap:10px}
+.game .cq{grid-column:1/-1;text-align:center;font-size:12.5px;color:var(--muted);margin-top:-2px}
+.jogo-craque{padding:14px 16px}.jogo-craque:empty{display:none}.jogo-craque .cq-bloco{margin:0}

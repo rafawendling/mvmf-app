@@ -5,6 +5,7 @@ const SIGLAS_NOME = { FIN: "Finalização", PAS: "Passe", DRI: "Drible", DEF: "D
 const ORDEM_LINHA = ["FIN", "DRI", "PAS", "DEF", "VEL", "FIS"], ORDEM_GOL = ["REF", "ELA", "POS", "SAI", "REP", "PES"];
 const ABREV_POS = { "Goleiro": "GOL", "Defesa": "DEF", "Ala": "ALA", "Meio defensivo": "MD", "Meio ofensivo": "MO", "Atacante": "ATA" };
 const n1c = x => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
+const dm = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
 const iniciais = nome => nome.split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
 
 function fotoHTML(c, cls) {
@@ -33,18 +34,19 @@ function frenteCard(c) {
   const ordem = c.goleiro ? ORDEM_GOL : ORDEM_LINHA;
   const attrs = ordem.map(s => `<div title="${SIGLAS_NOME[s]}"><b>${c.atributos && c.atributos[s] != null ? c.atributos[s] : "–"}</b><span>${s === "PES" ? "PÉS" : s}</span></div>`).join("");
   const pos = [c.pos1, c.pe].filter(Boolean).map(p => p.toUpperCase()).join(" · ");
+  const cr = c.especial;
   return `<div class="cd-face cd-frente">
-    <div class="cd-brilho"></div>
+    <div class="cd-brilho"></div>${cr ? '<div class="cd-raios"></div>' : ""}
     ${fotoHTML(c, "cd-foto")}
     <div class="cd-topo"><div class="cd-ovr">${c.overall ?? "–"}</div><div class="cd-pos">${ABREV_POS[c.pos1] || "—"}</div></div>
     <img class="cd-esc" src="/escudo.png" alt="">
-    ${c.craque ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
-    ${c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
+    ${c.craque && !cr ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
+    ${cr ? `<div class="cd-selo">★ CRAQUE DA RODADA · ${dm(cr.data)} ★</div>` : c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
     <div class="cd-nome ${c.nome.length > 11 ? "longo" : ""}">${esc(c.nome)}</div>
-    <div class="cd-sub">${esc(pos || "POSIÇÃO A DEFINIR")}</div>
+    <div class="cd-sub">${cr ? `<b>NOTA ${n1c(cr.media)}</b>${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}` : esc(pos || "POSIÇÃO A DEFINIR")}</div>
     <div class="cd-linha"></div>
     <div class="cd-attrs">${attrs}</div>
-    <div class="cd-rod">MVMF · ${new Date().getFullYear()}</div>
+    <div class="cd-rod">${cr ? `MVMF · RODADA ${cr.data.split("-").reverse().join("/")}` : `MVMF · ${new Date().getFullYear()}`}</div>
   </div>`;
 }
 
@@ -63,7 +65,6 @@ function graficoSerie(serie) {
 
 function versoCard(c) {
   const st = statsDoSite(c);
-  const dm = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
   const rod = c.rodadas.length
     ? `<div class="vs-ult">${c.rodadas.map(r => `<div class="${r.time === "Azul" ? "a" : "v"}" title="${r.resultado === "V" ? "Vitória" : r.resultado === "E" ? "Empate" : "Derrota"} ${r.placar}">
         <i class="res-${r.resultado}">${r.resultado}</i><small class="d">${dm(r.data)}</small>${n1c(r.media)}<small>${r.placar}</small></div>`).join("")}</div>`
@@ -79,7 +80,7 @@ function versoCard(c) {
 
 function cardHTML(c, escala = 1) {
   return `<div class="cd-wrap" style="width:${300 * escala}px;height:${430 * escala}px">
-    <div class="cd faixa-${c.faixa}" style="transform:scale(${escala})" onclick="this.classList.toggle('virado')">
+    <div class="cd faixa-${c.faixa}${c.especial ? " t-" + c.especial.time.toLowerCase() : ""}" style="transform:scale(${escala})" onclick="this.classList.toggle('virado')">
       <div class="cd-giro">${frenteCard(c)}${versoCard(c)}</div>
     </div></div>`;
 }
@@ -103,6 +104,7 @@ async function renderCards() {
   const bt = (k, t) => `<button class="pill ${f === k ? "on" : ""}" onclick="CARDS.filtro='${k}';renderCards()">${t}</button>`;
   alvo.innerHTML = `
     ${!d.publico ? `<div class="msg info">Só você (administrador) está vendo os cards. Para liberar para todos: Administração → Votações → Liberar cards.</div>` : ""}
+    ${craquesHTML(d, d.craquesUltima || [], window.innerWidth < 520 ? 0.9 : 0.85, "Craque da última rodada")}
     <div class="filtros">${bt("todos", "Todos")}${bt("fixos", "Fixos")}${d.cards.some(c => c.tipo === "Convidado") ? bt("convidados", "Convidados") : ""}${bt("goleiros", "Goleiros")}</div>
     <p class="note">Toque em um card para ampliar. No card ampliado, toque para ver o verso.
       ${d.faixas.modo === "faixas" ? `Cores: bronze até ${d.faixas.prata - 1} · prata ${d.faixas.prata}–${d.faixas.ouro - 1} · ouro ${d.faixas.ouro}–${d.faixas.destaque - 1} · destaque ${d.faixas.destaque}+.`
@@ -122,4 +124,116 @@ function abrirCard(id) {
     <div class="cd-acoes"><button class="btn sec peq" onclick="this.closest('.cd-modal').querySelector('.cd').classList.toggle('virado')">↻ Virar</button>
     <button class="btn sec peq" onclick="this.closest('.cd-modal').remove()">Fechar</button></div>${partes}</div>`;
   document.body.appendChild(m);
+}
+
+/* ---------- craque da rodada ---------- */
+function cardCraque(d, cr) {
+  const c = d.cards.find(x => x.id === cr.jogador_id);
+  return c ? { ...c, faixa: "craque", especial: cr } : null;
+}
+function craquesHTML(d, lista, escala, titulo) {
+  const itens = lista.map(cr => ({ cr, c: cardCraque(d, cr) })).filter(x => x.c);
+  if (!itens.length) return "";
+  return `<div class="cq-bloco">${titulo ? `<h3>⭐ ${titulo} · ${dm(itens[0].cr.data)}</h3>` : ""}
+    <div class="cq-cards">${itens.map(({ cr, c }) => `<div class="cq-item">${cardHTML(c, escala)}
+      <button class="btn ok peq" onclick="compartilharCraque(${cr.jogador_id}, ${cr.jogo_id})">📲 Enviar imagem</button></div>`).join("")}</div></div>`;
+}
+async function mostrarCraqueJogo(det, jogoId) {
+  const alvo = det.querySelector(".jogo-craque");
+  if (alvo.dataset.ok) return;
+  alvo.dataset.ok = 1;
+  try {
+    const d = await carregarCards();
+    if (!d.cards) return;
+    alvo.innerHTML = craquesHTML(d, (d.craques || []).filter(c => c.jogo_id === jogoId), window.innerWidth < 520 ? 0.8 : 0.7, "");
+  } catch (e) {}
+}
+
+/* Imagem (PNG) do card do craque, desenhada no canvas para funcionar em qualquer celular */
+const carregarImg = src => new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; });
+function retArred(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+async function imagemCraque(c) {
+  const cr = c.especial, azul = cr.time === "Azul", K = 3;
+  const cv = document.createElement("canvas"); cv.width = 300 * K; cv.height = 430 * K;
+  const g = cv.getContext("2d"); g.scale(K, K);
+  const fonte = (peso, tam) => `${peso} ${tam}px system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif`;
+  const espaco = v => { try { g.letterSpacing = v; } catch (e) {} };
+  const ouro = "#f4cf63";
+  retArred(g, 0, 0, 300, 430, 24); g.save(); g.clip();
+  const gr = g.createLinearGradient(0, 0, 300, 430);
+  (azul ? [[0, "#0c2a50"], [.22, "#2f6fb5"], [.38, "#b9d5f3"], [.5, "#3b78bd"], [.7, "#0e2f5a"], [.88, "#7fa9da"], [1, "#1a4a85"]]
+        : [[0, "#06331a"], [.22, "#1f7a3a"], [.38, "#9fe0a8"], [.5, "#2a8f45"], [.7, "#07391d"], [.88, "#6cc27c"], [1, "#14592b"]]).forEach(([o, cor]) => gr.addColorStop(o, cor));
+  g.fillStyle = gr; g.fillRect(0, 0, 300, 430);
+  g.fillStyle = "rgba(255,255,255,.17)";
+  for (let a = 0; a < 360; a += 18) {
+    const r1 = a * Math.PI / 180, r2 = (a + 7) * Math.PI / 180;
+    g.beginPath(); g.moveTo(150, 129); g.lineTo(150 + 700 * Math.cos(r1), 129 + 700 * Math.sin(r1)); g.lineTo(150 + 700 * Math.cos(r2), 129 + 700 * Math.sin(r2)); g.closePath(); g.fill();
+  }
+  retArred(g, 8, 8, 284, 414, 16); g.strokeStyle = "rgba(244,207,99,.75)"; g.lineWidth = 1.5; g.stroke();
+  // foto
+  g.save(); retArred(g, 43, 18, 214, 226, 16); g.clip();
+  try {
+    const im = await carregarImg(c.foto);
+    const k = Math.max(214 / im.width, 226 / im.height), w = im.width * k, h = im.height * k;
+    g.drawImage(im, 43 + (214 - w) / 2, 18 + (226 - h) / 2, w, h);
+  } catch (e) {
+    g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(43, 18, 214, 226);
+    g.fillStyle = "rgba(255,255,255,.5)"; g.font = fonte(900, 72); g.textAlign = "center"; g.fillText(iniciais(c.nome), 150, 155);
+  }
+  g.restore();
+  retArred(g, 41.5, 16.5, 217, 229, 17); g.strokeStyle = ouro; g.lineWidth = 3; g.stroke();
+  // nota e posição
+  retArred(g, 14, 18, 62, 80, 12); g.fillStyle = azul ? "rgba(10,30,60,.6)" : "rgba(6,40,20,.6)"; g.fill(); g.strokeStyle = ouro; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.font = fonte(900, 44); espaco("-2px"); g.fillText(c.overall ?? "–", 45, 62);
+  g.font = fonte(800, 16); espaco("0px"); g.fillText(ABREV_POS[c.pos1] || "—", 45, 88);
+  // escudo
+  try {
+    const esc_ = await carregarImg("/escudo.png");
+    g.beginPath(); g.arc(260, 44, 22, 0, Math.PI * 2); g.fillStyle = "#fff"; g.fill();
+    g.save(); g.beginPath(); g.arc(260, 44, 20, 0, Math.PI * 2); g.clip(); g.drawImage(esc_, 240, 24, 40, 40); g.restore();
+    g.beginPath(); g.arc(260, 44, 22, 0, Math.PI * 2); g.strokeStyle = ouro; g.lineWidth = 2; g.stroke();
+  } catch (e) {}
+  // selo
+  const selo = `★ CRAQUE DA RODADA · ${dm(cr.data)} ★`;
+  g.font = fonte(900, 9.5); espaco("1.5px");
+  const sw = g.measureText(selo).width + 22;
+  const sg = g.createLinearGradient(150 - sw / 2, 0, 150 + sw / 2, 0); sg.addColorStop(0, "#e9bf4b"); sg.addColorStop(.5, "#fff0b8"); sg.addColorStop(1, "#e9bf4b");
+  retArred(g, 150 - sw / 2, 236, sw, 18, 9); g.fillStyle = sg; g.fill();
+  g.fillStyle = "#2b1d05"; g.fillText(selo, 150, 248.5);
+  // nome, linha da rodada
+  g.fillStyle = "#fff"; espaco("1px"); g.font = fonte(900, c.nome.length > 11 ? 22 : 27); g.fillText(c.nome.toUpperCase(), 150, 284);
+  espaco(".5px"); g.font = fonte(700, 11); g.fillStyle = "rgba(255,255,255,.85)";
+  g.fillText(`NOTA ${n1c(cr.media)}${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}`, 150, 303);
+  g.fillStyle = "rgba(244,207,99,.8)"; g.fillRect(40, 310, 220, 1.5);
+  // atributos
+  const ordem = c.goleiro ? ORDEM_GOL : ORDEM_LINHA;
+  espaco("0px");
+  ordem.forEach((sg2, i) => {
+    const x = i % 2 ? 165 : 40, y = 337 + Math.floor(i / 2) * 27;
+    g.textAlign = "right"; g.font = fonte(900, 16.5); g.fillStyle = "#fff";
+    g.fillText(c.atributos && c.atributos[sg2] != null ? c.atributos[sg2] : "–", x + 26, y);
+    g.textAlign = "left"; g.font = fonte(600, 16.5); g.fillText(sg2 === "PES" ? "PÉS" : sg2, x + 34, y);
+  });
+  g.textAlign = "center"; g.font = fonte(800, 10); espaco("2px"); g.fillStyle = "rgba(255,255,255,.6)";
+  g.fillText(`MVMF · RODADA ${cr.data.split("-").reverse().join("/")}`, 150, 412);
+  g.restore();
+  retArred(g, 1.5, 1.5, 297, 427, 23); g.strokeStyle = ouro; g.lineWidth = 3; g.stroke();
+  return new Promise(ok => cv.toBlob(ok, "image/png"));
+}
+async function compartilharCraque(jogadorId, jogoId) {
+  const d = await carregarCards();
+  const cr = (d.craques || []).find(x => x.jogador_id === jogadorId && x.jogo_id === jogoId);
+  const c = cr && cardCraque(d, cr);
+  if (!c) return;
+  const blob = await imagemCraque(c);
+  const nomeArq = `craque-da-rodada-${cr.data}-${c.nome.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-")}.png`;
+  const arq = new File([blob], nomeArq, { type: "image/png" });
+  const texto = `⭐ Craque da rodada de ${dm(cr.data)}: ${c.nome} (nota ${n1c(cr.media)})`;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], text: texto }); return; }
+  } catch (e) { if (e.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nomeArq; document.body.appendChild(a); a.click(); a.remove();
 }

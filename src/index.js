@@ -1,4 +1,4 @@
-import { calcularNotas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
+import { calcularNotas, craquesDasRodadas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
 
 /**
  * MVMF — Worker da Cloudflare (API + arquivos do app)
@@ -153,15 +153,19 @@ async function rotear(req, env, url) {
 
 /* ------------------------------------------------------------------ dados públicos */
 async function dadosPublicos(env) {
-  const [jog, jogos, part, cfg] = await env.DB.batch([
+  const [jog, jogos, part, cfg, votos] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
-    env.DB.prepare("SELECT valor FROM config WHERE chave = 'min_presenca'"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min')"),
+    env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
   ]);
+  const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
+  const craques = craquesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
+    .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media }));
   return json({
-    jogadores: jog.results, jogos: jogos.results, participacoes: part.results,
-    config: { min_presenca: Number(cfg.results[0]?.valor ?? 0.3) },
+    jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques,
+    config: { min_presenca: config.min_presenca ?? 0.3 },
   });
 }
 
@@ -536,7 +540,7 @@ async function cards(req, env) {
     return c;
   });
   return json({
-    publico: !!n.config.cards_publicos, cards: lista, craque: n.craque,
+    publico: !!n.config.cards_publicos, cards: lista, craque: n.craque, craquesUltima: n.craquesUltima, craques: n.craques,
     faixas: { modo: n.config.cards_faixas ? "faixas" : "destaque", prata: n.config.faixa_prata ?? 65, ouro: n.config.faixa_ouro ?? 75, destaque: n.config.faixa_destaque ?? 85 },
     siglas: { linha: ATRIBUTOS_LINHA, gol: ATRIBUTOS_GOL },
   });
