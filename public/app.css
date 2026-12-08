@@ -385,3 +385,14 @@ ul.tl .num{color:var(--muted);font-weight:500}
 /* nome comprido em duas linhas */
 .cd-nome.duas{top:254px;font-size:19px;line-height:1.05;white-space:normal;text-overflow:clip}
 .cd-frente:has(.cd-nome.duas) .cd-sub{top:296px}
+
+/* header nas cores do time: azul em cima, verde embaixo, faixa branca na diagonal e listras finas (como o card padrão) */
+header.hero{background:repeating-linear-gradient(115deg,rgba(255,255,255,0) 0 18px,rgba(255,255,255,.08) 18px 20px),linear-gradient(180deg,#46a040,#2b6e27);border-bottom:0;border-image:none}
+header.hero::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(115deg,rgba(255,255,255,0) 0 18px,rgba(255,255,255,.08) 18px 20px),linear-gradient(160deg,#4a8fd6 0%,#2f6fb5 60%,#2a5f9c 100%);
+  clip-path:polygon(0 0,100% 0,100% 48%,0 80%)}
+header.hero::after{inset:0;width:auto;height:auto;border-radius:0;background:#fff;clip-path:polygon(0 80%,100% 48%,100% 53%,0 85%)}
+@media (max-width:760px){
+  header.hero::before{clip-path:polygon(0 0,100% 0,100% 58%,0 88%)}
+  header.hero::after{clip-path:polygon(0 88%,100% 58%,100% 62%,0 92%)}
+}
