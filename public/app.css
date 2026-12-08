@@ -185,10 +185,12 @@ header.hero .brand{position:relative;z-index:1}
 .contagem{font-size:14px;color:var(--muted);align-self:center}
 .pres-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
 h4{margin:16px 0 8px;font-size:14px;color:var(--muted)}
-.pres{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff;cursor:pointer}
+.pres{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff;cursor:pointer}
 .pres.on{border-color:var(--navy2);background:#f4f6fa}
 .pres input{width:18px;height:18px}
-.pres .nm{font-weight:600} .pres .pos{font-size:11.5px;color:var(--muted)}
+.pres .nm{font-weight:600}
+.pres-info{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.pres-pos{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pres-pos b{color:var(--navy2);font-weight:700}
 .pres .gk{width:32px;height:32px;font-size:15px}
 .papel{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 5px;padding:0}
 button.papel.alvo{color:var(--azul);cursor:pointer}

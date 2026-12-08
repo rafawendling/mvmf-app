@@ -38,8 +38,8 @@ const SR = (() => {
     const semNota = E.presentes.map(jog).filter(j => j && j.nota_sorteio == null);
     const linhaItem = j => `<label class="pres ${pres.has(j.id) ? "on" : ""}">
         <input type="checkbox" ${pres.has(j.id) ? "checked" : ""} onchange="SR.presenca(${j.id}, this.checked)">
-        <span class="nm ${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span>
-        <span class="pos">${[j.pos_principal, j.pos_secundaria].filter(Boolean).map(p => ABREV[p]).join(" · ")}</span>
+        <span class="pres-info"><span class="nm ${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span>
+          <span class="pres-pos">${j.pos_principal ? `<b>${j.pos_principal}</b>` : "<i>posição a definir</i>"}${j.pos_secundaria ? ` · ${j.pos_secundaria}` : ""}${j.pe && j.pe !== "Destro" ? ` · ${j.pe.toLowerCase()}` : ""}</span></span>
         ${pres.has(j.id) ? `<button class="gk ${gks.has(j.id) ? "on" : ""}" title="Goleiro hoje" onclick="event.preventDefault();SR.goleiro(${j.id})">🧤</button>` : ""}
       </label>`;
     const grupo = (t, lista) => lista.length ? `<h4>${t}</h4><div class="pres-grid">${lista.map(linhaItem).join("")}</div>` : "";
