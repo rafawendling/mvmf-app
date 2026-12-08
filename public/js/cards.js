@@ -5,6 +5,23 @@ const SIGLAS_NOME = { FIN: "Finalização", PAS: "Passe", DRI: "Drible", DEF: "D
 const ORDEM_LINHA = ["FIN", "DRI", "PAS", "DEF", "VEL", "FIS"], ORDEM_GOL = ["REF", "ELA", "POS", "SAI", "REP", "PES"];
 const ABREV_POS = { "Goleiro": "GOL", "Defesa": "DEF", "Ala": "ALA", "Meio defensivo": "MD", "Meio ofensivo": "MO", "Atacante": "ATA" };
 const n1c = x => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
+/* nome do card: até 11 letras grande; até 14 menor; mais que isso em duas linhas (quebra no espaço mais ao meio) */
+function linhasNome(nome) {
+  const n = nome.trim();
+  if (n.length <= 14 || !n.includes(" ")) return [n];
+  const partes = n.split(/\s+/);
+  let melhor = null;
+  for (let i = 1; i < partes.length; i++) {
+    const a = partes.slice(0, i).join(" "), b = partes.slice(i).join(" ");
+    if (!melhor || Math.max(a.length, b.length) < Math.max(melhor[0].length, melhor[1].length)) melhor = [a, b];
+  }
+  return melhor;
+}
+function nomeCardHTML(nome) {
+  const l = linhasNome(nome);
+  if (l.length === 2) return `<div class="cd-nome duas">${esc(l[0])}<br>${esc(l[1])}</div>`;
+  return `<div class="cd-nome ${nome.length > 11 ? "longo" : ""}">${esc(nome)}</div>`;
+}
 const dm = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
 const iniciais = nome => nome.split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
 
@@ -42,7 +59,7 @@ function frenteCard(c) {
     <img class="cd-esc" src="/escudo.png" alt="">
     ${c.craque && !cr ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
     ${cr ? `<div class="cd-selo">★ CRAQUE DA RODADA · ${dm(cr.data)} ★</div>` : c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
-    <div class="cd-nome ${c.nome.length > 11 ? "longo" : ""}">${esc(c.nome)}</div>
+    ${nomeCardHTML(c.nome)}
     <div class="cd-sub">${cr ? `<b>NOTA ${n1c(cr.media)}</b>${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}` : esc(pos || "POSIÇÃO A DEFINIR")}</div>
     <div class="cd-linha"></div>
     <div class="cd-attrs">${attrs}</div>
@@ -204,9 +221,12 @@ async function imagemCraque(c) {
   retArred(g, 150 - sw / 2, 236, sw, 18, 9); g.fillStyle = sg; g.fill();
   g.fillStyle = "#2b1d05"; g.fillText(selo, 150, 248.5);
   // nome, linha da rodada
-  g.fillStyle = "#fff"; espaco("1px"); g.font = fonte(900, c.nome.length > 11 ? 22 : 27); g.fillText(c.nome.toUpperCase(), 150, 284);
+  const ln = linhasNome(c.nome);
+  g.fillStyle = "#fff"; espaco("1px");
+  if (ln.length === 2) { g.font = fonte(900, 19); g.fillText(ln[0].toUpperCase(), 150, 272); g.fillText(ln[1].toUpperCase(), 150, 292); }
+  else { g.font = fonte(900, c.nome.length > 11 ? 22 : 27); g.fillText(c.nome.toUpperCase(), 150, 284); }
   espaco(".5px"); g.font = fonte(700, 11); g.fillStyle = "rgba(255,255,255,.85)";
-  g.fillText(`NOTA ${n1c(cr.media)}${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}`, 150, 303);
+  g.fillText(`NOTA ${n1c(cr.media)}${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}`, 150, ln.length === 2 ? 306 : 303);
   g.fillStyle = "rgba(244,207,99,.8)"; g.fillRect(40, 310, 220, 1.5);
   // atributos
   const ordem = c.goleiro ? ORDEM_GOL : ORDEM_LINHA;
