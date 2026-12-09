@@ -199,3 +199,15 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   r = await chamar("PUT", `/api/admin/fotos/${jair.id}`, { dados: png }, jair.ck);
   assert.equal(r.status, 403);
 });
+
+test("atributos pesam conforme a posição", () => {
+  const atr = (id, notas) => Object.entries(notas).flatMap(([a, n]) => [n, n, n].map(nota => ({ avaliado_id: id, atributo: a, nota })));
+  const notas = { FIN: 5, PAS: 5, DRI: 5, DEF: 1, VEL: 3, FIS: 3 };
+  const jogadores = [{ id: 1, pos_principal: "Atacante" }, { id: 2, pos_principal: "Defesa" }];
+  const base = { jogadores, jogos: [], participacoes: [], votos: [], atributos: [...atr(1, notas), ...atr(2, notas)] };
+  const r = calcularNotas({ ...base, config: {} });
+  const ata = r.jogadores.find(x => x.id === 1).overall, def = r.jogadores.find(x => x.id === 2).overall;
+  assert.ok(ata > def + 10, `atacante ${ata} × defensor ${def}`);
+  const igual = calcularNotas({ ...base, config: { atributos_por_posicao: 0 } });
+  assert.equal(igual.jogadores[0].overall, igual.jogadores[1].overall);
+});

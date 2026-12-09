@@ -2,7 +2,8 @@
  * Nota geral (0–99) dos jogadores, atributos dos cards e histórico.
  *
  * Partes:
- *  - Votação (peso_votacao): atributos do último ciclo encerrado (peso_atributos) + notas das rodadas
+ *  - Votação (peso_votacao): atributos do último ciclo encerrado (peso_atributos), com peso conforme a posição
+ *    principal (PESOS_POSICAO; desligue com atributos_por_posicao = 0) + notas das rodadas
  *    (últimas `rodadas_media` rodadas com votação encerrada, as mais recentes pesando mais).
  *    Sem atributos nem votos, usa a nota inicial do administrador.
  *  - Números (peso_numeros): aproveitamento (70%) e gols por jogo (30%) comparados aos outros jogadores
@@ -15,6 +16,16 @@
 
 export const ATRIBUTOS_LINHA = [["FIN", "Finalização"], ["PAS", "Passe"], ["DRI", "Drible"], ["DEF", "Defesa"], ["VEL", "Velocidade"], ["FIS", "Físico"]];
 export const ATRIBUTOS_GOL = [["REF", "Reflexo"], ["ELA", "Elasticidade"], ["POS", "Posicionamento"], ["SAI", "Saída do gol"], ["REP", "Reposição"], ["PES", "Jogo com os pés"]];
+
+/** Peso de cada atributo na nota geral, conforme a posição principal (sem posição: todos iguais). */
+export const PESOS_POSICAO = {
+  "Atacante":       { FIN: 3,   DRI: 2,   VEL: 2,   PAS: 1,   FIS: 1,   DEF: 0.5 },
+  "Meio ofensivo":  { PAS: 3,   DRI: 2.5, FIN: 2,   VEL: 1,   FIS: 1,   DEF: 0.5 },
+  "Meio defensivo": { PAS: 3,   DEF: 2.5, FIS: 1.5, DRI: 1,   VEL: 1,   FIN: 1 },
+  "Ala":            { VEL: 3,   DRI: 2,   PAS: 2,   FIS: 1.5, DEF: 1.5, FIN: 1 },
+  "Defesa":         { DEF: 3,   FIS: 2,   VEL: 1.5, PAS: 1.5, DRI: 0.5, FIN: 0.5 },
+  "Goleiro":        { REF: 2,   POS: 2,   ELA: 1.5, SAI: 1.5, REP: 1,   PES: 0.5 },
+};
 
 export const para99 = n => 40 + (n - 1) * 14.75;
 export const para5 = o => Math.max(1, Math.min(5, 1 + (o - 40) / 14.75));
@@ -119,11 +130,12 @@ export function calcularNotas(d) {
   const atributos = new Map();
   for (const j of d.jogadores) {
     const m = attrPor.get(j.id); if (!m) continue;
+    const pesos = Number(cfg.atributos_por_posicao ?? 1) ? PESOS_POSICAO[j.pos_principal] || {} : {};
     const r = {}; let soma = 0, n = 0;
     for (const [sig] of atributosDe(j)) {
       const med = m[sig] && m[sig].length >= minVotos ? mediaVotos(m[sig], cfg) : null;
       r[sig] = med == null ? null : Math.round(para99(med));
-      if (med != null) { soma += para99(med); n++; }
+      if (med != null) { const w = pesos[sig] ?? 1; soma += para99(med) * w; n += w; }
     }
     if (n) atributos.set(j.id, { valores: r, media: soma / n, votantes: Math.max(...Object.values(m).map(x => x.length)) });
   }
