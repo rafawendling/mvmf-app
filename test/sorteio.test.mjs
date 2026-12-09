@@ -139,3 +139,21 @@ test("pé preferencial: com notas iguais, os canhotos ficam divididos", () => {
     assert.equal(cA, 1, `semente ${s}: ${cA} canhotos no Azul`);
   }
 });
+
+test("posições: cada posição dividida; meio defensivo e ofensivo só se misturam sem par", () => {
+  const pos = ["Defesa", "Defesa", "Ala", "Ala", "Meio defensivo", "Meio defensivo", "Meio ofensivo", "Atacante", "Atacante", "Meio ofensivo", "Ala", "Ala"];
+  for (let s = 1; s <= 12; s++) {
+    const js = pos.map((p, i) => ({ id: i + 1, nome: "J" + (i + 1), tipo: "Fixo", pos1: p, pos2: null, nota: 3 + (i % 3) * 0.5, jogaNoGol: false, jogouUltimo: true }));
+    const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 1500 });
+    const conta = (t, p) => t.linha.filter(j => j.pos1 === p).length;
+    for (const p of ["Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"])
+      assert.equal(conta(r.azul, p), conta(r.verde, p), `semente ${s}: ${p}`);
+  }
+  // sem par: 1 MD e 1 MO ficam em times diferentes
+  const js2 = ["Defesa", "Defesa", "Meio defensivo", "Meio ofensivo", "Atacante", "Atacante"].map((p, i) => ({ id: i + 1, nome: "K" + i, tipo: "Fixo", pos1: p, pos2: null, nota: 3, jogaNoGol: false, jogouUltimo: true }));
+  for (let s = 1; s <= 10; s++) {
+    const r = M.sortear({ jogadores: js2, goleiros: [], rng: rngSemente(s), tentativas: 600, linhaPorTime: 3 });
+    const meioA = r.azul.linha.filter(j => j.pos1.startsWith("Meio")).length;
+    assert.equal(meioA, 1, `semente ${s}: meios divididos`);
+  }
+});

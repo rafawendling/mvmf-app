@@ -41,11 +41,31 @@
   }
 
   /** Custo de uma divisão: quanto menor, melhor. */
+  /**
+   * Quantos jogadores "sobram" de um lado em cada posição (pela posição principal).
+   * Com número ímpar numa posição, 1 de diferença é inevitável e não conta.
+   * Meio defensivo e meio ofensivo contam separados e, juntos, também precisam ficar equilibrados:
+   * assim, quando não há par de um deles, um MD de um lado e um MO do outro resolve.
+   */
+  const POSICOES = ["Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
+  function desequilibrioPosicoes(A, B) {
+    const conta = t => { const c = {}; for (const j of t) if (j.pos1) c[j.pos1] = (c[j.pos1] || 0) + 1; return c; };
+    const cA = conta(A), cB = conta(B);
+    const sobra = (a, b) => Math.max(0, Math.abs(a - b) - ((a + b) % 2));
+    let d = 0;
+    for (const p of POSICOES) {
+      if (p === "Meio defensivo" || p === "Meio ofensivo") continue;
+      d += sobra(cA[p] || 0, cB[p] || 0);
+    }
+    const mdA = cA["Meio defensivo"] || 0, mdB = cB["Meio defensivo"] || 0, moA = cA["Meio ofensivo"] || 0, moB = cB["Meio ofensivo"] || 0;
+    d += Math.max(sobra(mdA, mdB) + sobra(moA, moB), sobra(mdA + moA, mdB + moB));
+    return d;
+  }
+
   function custo(A, B, ctx) {
     const fA = soma(A, j => j.nota), fB = soma(B, j => j.nota);
     let c = Math.abs(fA - fB);
-    const gA = contarGrupos(A), gB = contarGrupos(B);
-    c += 0.35 * (Math.abs(gA.D - gB.D) + Math.abs(gA.A - gB.A) + Math.abs(gA.M - gB.M) + Math.abs(gA.T - gB.T));
+    c += ctx.pesoPosicao * desequilibrioPosicoes(A, B);
     const ladoDe = {};
     A.forEach(j => ladoDe[j.id] = "A"); B.forEach(j => ladoDe[j.id] = "B");
     for (const r of ctx.regras) {
@@ -128,13 +148,15 @@
    * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
    * @param {boolean} o.rodizio   rodízio do banco (jogador.foiReserva = reserva no jogo anterior)
    * @param {number} o.dividirConvidados  peso para espalhar convidados (0 = desligado)
+   * @param {number} o.pesoPosicao custo de cada jogador sobrando numa posição (padrão 1,2 — vale mais que 1 ponto de nota)
    * @param {number} o.pesoPe     desempate pelo pé: divide os canhotos (jogador.pe; padrão 0,6)
    * @param {number} o.equilibrarAtributos peso para equilibrar cada atributo (jogador.attrs em 1–5; 0 = desligado)
    */
   function sortear(o) {
     const rng = o.rng || rngPadrao;
     const ctx = { regras: o.regras || [], ultimoLado: o.ultimoLado || {}, pesoPref: o.pesoPref ?? 1.5,
-      dividirConvidados: o.dividirConvidados || 0, equilibrarAtributos: o.equilibrarAtributos || 0, pesoPe: o.pesoPe ?? 0.6 };
+      dividirConvidados: o.dividirConvidados || 0, equilibrarAtributos: o.equilibrarAtributos || 0, pesoPe: o.pesoPe ?? 0.6,
+      pesoPosicao: o.pesoPosicao ?? 1.2 };
     const avisos = [];
     const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
     let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
@@ -223,7 +245,7 @@
 
   /** Para quem chegou atrasado: qual time fica mais equilibrado com ele. */
   function sugerirTime(jogador, azul, verde, regras = [], pesoPref = 1.5) {
-    const ctx = { regras, ultimoLado: {}, pesoPref };
+    const ctx = { regras, ultimoLado: {}, pesoPref, pesoPosicao: 1.2 };
     const cA = custo([...azul, jogador], verde, ctx), cB = custo(azul, [...verde, jogador], ctx);
     return cA <= cB ? "Azul" : "Verde";
   }

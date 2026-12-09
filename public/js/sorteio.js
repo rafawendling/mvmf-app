@@ -154,7 +154,7 @@ const SR = (() => {
         regras: B.regras, ultimoLado, potes: B.config.qtd_potes || 3, linhaPorTime: B.config.jogadores_linha || 6,
         pesoPref: B.config.peso_regra_preferencial ?? 1.5, rodizio: !!B.config.rodizio_banco,
         dividirConvidados: B.config.dividir_convidados || 0, equilibrarAtributos: B.config.equilibrar_atributos || 0,
-        pesoPe: B.config.peso_pe ?? 0.6,
+        pesoPe: B.config.peso_pe ?? 0.6, pesoPosicao: B.config.peso_posicao ?? 1.2,
       });
       E.times = {};
       for (const [k, nome] of [["azul", "Azul"], ["verde", "Verde"]]) {
