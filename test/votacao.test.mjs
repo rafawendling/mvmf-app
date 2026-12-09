@@ -211,3 +211,18 @@ test("atributos pesam conforme a posição", () => {
   const igual = calcularNotas({ ...base, config: { atributos_por_posicao: 0 } });
   assert.equal(igual.jogadores[0].overall, igual.jogadores[1].overall);
 });
+
+test("pesos configuráveis: números do ano e atributos por posição", () => {
+  const jogos = [1, 2, 3, 4].map(i => ({ id: i, data: `2026-01-0${i}` }));
+  // jogador 1 só ganha; jogador 2 faz muitos gols e só perde
+  const ps = jogos.flatMap(g => [{ jogo_id: g.id, jogador_id: 1, time: "Azul", gols: 0 }, { jogo_id: g.id, jogador_id: 3, time: "Azul", gols: 3 },
+    { jogo_id: g.id, jogador_id: 2, time: "Verde", gols: 2 }]);
+  const jogadores = [1, 2, 3].map(id => ({ id, pos_principal: "Atacante" }));
+  const nota = (cfg, id) => calcularNotas({ jogadores, jogos, participacoes: ps, votos: [], atributos: [], config: { variacao_max_rodada: 0, ...cfg } }).jogadores.find(x => x.id === id).overall;
+  assert.ok(nota({ num_peso_aproveitamento: 1, num_peso_gols: 0 }, 1) > nota({ num_peso_aproveitamento: 1, num_peso_gols: 0 }, 2));
+  assert.ok(nota({ num_peso_aproveitamento: 0, num_peso_gols: 1 }, 2) > nota({ num_peso_aproveitamento: 0, num_peso_gols: 1 }, 1));
+  // peso de atributo vindo da configuração
+  const atr = [5, 5, 5].flatMap(n => [{ avaliado_id: 1, atributo: "FIN", nota: 5 }, { avaliado_id: 1, atributo: "DEF", nota: 1 }]);
+  const so = cfg => calcularNotas({ jogadores: [{ id: 1, pos_principal: "Atacante" }], jogos: [], participacoes: [], votos: [], atributos: atr, config: cfg }).jogadores[0].overall;
+  assert.ok(so({ pp_ata_DEF: 10, pp_ata_FIN: 0 }) < so({}), "DEF pesando mais derruba a nota");
+});

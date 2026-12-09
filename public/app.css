@@ -396,3 +396,19 @@ header.hero::after{inset:0;width:auto;height:auto;border-radius:0;background:#ff
   header.hero::before{clip-path:polygon(0 0,100% 0,100% 58%,0 88%)}
   header.hero::after{clip-path:polygon(0 88%,100% 58%,100% 62%,0 92%)}
 }
+/* configurações agrupadas */
+.cfg-grupo{padding:0}
+.cfg-grupo>summary{list-style:none;cursor:pointer;padding:14px 16px}
+.cfg-grupo>summary::-webkit-details-marker{display:none}
+.cfg-grupo>summary h3{margin:0 0 3px;font-size:16px;display:flex;justify-content:space-between}
+.cfg-grupo>summary h3::after{content:"▾";color:var(--muted);transition:transform .2s}
+.cfg-grupo[open]>summary h3::after{transform:rotate(180deg)}
+.cfg-grupo>summary .note{margin:0}
+.cfg-grupo[open]{padding-bottom:12px}
+.cfg-grupo .cfg-row{margin:0 16px}
+.cfg-grupo select{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:120px}
+.cfg-grupo .tbl{margin:0 16px}
+.cfg-grade td{padding:4px}.cfg-grade label{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);font-weight:700}
+.cfg-grade input{width:52px;text-align:center;font:inherit;padding:5px;border:1px solid var(--line);border-radius:7px}
+.cfg-barra{position:sticky;bottom:0;background:var(--bg,#f3f4f6);padding:10px 0;display:flex;align-items:center;gap:12px;z-index:5}
+.cfg-grupo .cfg-row{grid-template-columns:1fr minmax(120px,210px)}.cfg-grupo .cfg-row select,.cfg-grupo .cfg-row input{width:100%}

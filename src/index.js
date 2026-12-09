@@ -424,9 +424,14 @@ async function adminLerConfig(env) {
   return json({ config: r.results });
 }
 async function adminSalvarConfig(env, b) {
-  const itens = Object.entries(b || {}).filter(([, v]) => v !== "" && v != null && !isNaN(Number(v)));
+  const itens = Object.entries(b || {}).filter(([, v]) => v !== "" && v != null && !isNaN(Number(v)))
+    .map(([k, v]) => ({ k, v: String(Number(v)) }));
   if (!itens.length) falha(400, "Nada para salvar.");
-  await env.DB.batch(itens.map(([k, v]) => env.DB.prepare("UPDATE config SET valor = ? WHERE chave = ?").bind(String(Number(v)), k)));
+  // uma consulta só, qualquer que seja o número de chaves (limite de consultas do plano gratuito)
+  await env.DB.prepare(
+    `UPDATE config SET valor = (SELECT value->>'v' FROM json_each(?1) WHERE value->>'k' = config.chave)
+      WHERE chave IN (SELECT value->>'k' FROM json_each(?1))`
+  ).bind(JSON.stringify(itens)).run();
   return json({ ok: true });
 }
 async function adminListarRegras(env) {

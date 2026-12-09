@@ -6,8 +6,8 @@
  *    principal (PESOS_POSICAO; desligue com atributos_por_posicao = 0) + notas das rodadas
  *    (últimas `rodadas_media` rodadas com votação encerrada, as mais recentes pesando mais).
  *    Sem atributos nem votos, usa a nota inicial do administrador.
- *  - Números (peso_numeros): aproveitamento (70%) e gols por jogo (30%) comparados aos outros jogadores
- *    (goleiros: aproveitamento no gol e média de gols sofridos, 50% cada).
+ *  - Números (peso_numeros): aproveitamento e gols por jogo comparados aos outros jogadores
+ *    (num_peso_aproveitamento / num_peso_gols; goleiros: num_gol_peso_aproveitamento / num_gol_peso_sofridos).
  *  - Uma nota só conta com pelo menos `votos_min` votos (protege o anonimato).
  *  - De uma rodada para a outra a nota muda no máximo `variacao_max_rodada` pontos.
  *
@@ -27,6 +27,15 @@ export const PESOS_POSICAO = {
   "Goleiro":        { REF: 2,   POS: 2,   ELA: 1.5, SAI: 1.5, REP: 1,   PES: 0.5 },
 };
 
+export const CODIGO_POSICAO = { "Atacante": "ata", "Meio ofensivo": "mo", "Meio defensivo": "md", "Ala": "ala", "Defesa": "def", "Goleiro": "gol" };
+/** Pesos da posição, com o que estiver na configuração (chaves pp_<posição>_<atributo>) por cima do padrão. */
+export function pesosDaPosicao(pos, cfg = {}) {
+  const base = PESOS_POSICAO[pos]; if (!base) return {};
+  const cod = CODIGO_POSICAO[pos], r = {};
+  for (const sig of Object.keys(base)) { const v = cfg[`pp_${cod}_${sig}`]; r[sig] = v != null && !isNaN(Number(v)) ? Number(v) : base[sig]; }
+  return r;
+}
+
 export const para99 = n => 40 + (n - 1) * 14.75;
 export const para5 = o => Math.max(1, Math.min(5, 1 + (o - 40) / 14.75));
 export const ehGoleiro = j => j.pos_principal === "Goleiro";
@@ -38,6 +47,12 @@ export function mediaVotos(notas, cfg) {
   let v = [...notas].sort((a, b) => a - b);
   if (Number(cfg.descartar_extremos ?? 1) && v.length >= Number(cfg.descartar_extremos_min ?? 5)) v = v.slice(1, -1);
   return v.reduce((s, x) => s + x, 0) / v.length;
+}
+
+/** Média ponderada de duas partes (pesos em qualquer escala; se os dois forem 0, meio a meio). */
+function mistura(a, b, wa, wb) {
+  wa = Math.max(0, Number(wa)); wb = Math.max(0, Number(wb));
+  return wa + wb > 0 ? (wa * a + wb * b) / (wa + wb) : (a + b) / 2;
 }
 
 function percentil(valor, lista) {
@@ -130,7 +145,7 @@ export function calcularNotas(d) {
   const atributos = new Map();
   for (const j of d.jogadores) {
     const m = attrPor.get(j.id); if (!m) continue;
-    const pesos = Number(cfg.atributos_por_posicao ?? 1) ? PESOS_POSICAO[j.pos_principal] || {} : {};
+    const pesos = Number(cfg.atributos_por_posicao ?? 1) ? pesosDaPosicao(j.pos_principal, cfg) : {};
     const r = {}; let soma = 0, n = 0;
     for (const [sig] of atributosDe(j)) {
       const med = m[sig] && m[sig].length >= minVotos ? mediaVotos(m[sig], cfg) : null;
@@ -160,12 +175,12 @@ export function calcularNotas(d) {
       linha(id) {
         const a = acum.get(id).L; if (!a.j) return null;
         const p1 = percentil(a.pts / (3 * a.j), lA), p2 = percentil(a.gols / a.j, lG);
-        return 40 + 59 * (0.7 * p1 + 0.3 * p2);
+        return 40 + 59 * mistura(p1, p2, cfg.num_peso_aproveitamento ?? 0.5, cfg.num_peso_gols ?? 0.5);
       },
       gol(id) {
         const a = acum.get(id).G; if (!a.j) return null;
         const p1 = percentil(a.pts / (3 * a.j), gA), p2 = percentil(-(a.gs / a.j), gS);
-        return 40 + 59 * (0.5 * p1 + 0.5 * p2);
+        return 40 + 59 * mistura(p1, p2, cfg.num_gol_peso_aproveitamento ?? 0.5, cfg.num_gol_peso_sofridos ?? 0.5);
       },
     };
   };

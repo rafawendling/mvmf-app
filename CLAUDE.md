@@ -22,7 +22,9 @@
     meio ofensivo contam separados e só se misturam quando não há par.
   - Pé preferencial (`jogadores.pe`: Destro, Canhoto, Ambidestro): aparece no card e desempata o sorteio dividindo os canhotos (`peso_pe`).
 - Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
-  atributos pesam conforme a posição principal (`PESOS_POSICAO`, config `atributos_por_posicao`);
+  atributos pesam conforme a posição principal (padrão em `PESOS_POSICAO`, ajustável nas chaves `pp_<posição>_<atributo>`,
+  liga/desliga em `atributos_por_posicao`); números do ano: `num_peso_aproveitamento`/`num_peso_gols` (goleiro: `num_gol_*`);
+  a tela de Configurações agrupa as chaves (`GRUPOS_CONFIG` em app.js) — chave nova sem grupo cai em "Outras";
   votos de 1 a 5 viram 40 a 99; nota só conta com `votos_min` votos; nota inicial do admin (`nota_ajuste`) é só o ponto de partida.
   O sorteio usa a nota geral convertida para 1–5. Cards só para fixos e convidados marcados (`card_convidado`); aparecem para todos com `cards_publicos = 1`.
   Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.
