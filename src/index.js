@@ -145,6 +145,7 @@ async function rotear(req, env, url) {
     if (rec === "ciclos" && m === "POST" && !id) return adminAbrirCiclo(env, await req.json().catch(() => ({})));
     if (rec === "ciclos" && m === "POST" && id && acao === "prazo") return adminPrazoCiclo(env, +id, await corpo(req));
     if (rec === "ciclos" && m === "POST" && id && acao === "encerrar") return adminEncerrarCiclo(env, +id);
+    if (rec === "ciclos" && m === "POST" && id && acao === "reabrir") return adminReabrirCiclo(env, +id, await req.json().catch(() => ({})));
     if (rec === "fotos" && m === "PUT" && id) return adminSalvarFoto(env, +id, await corpo(req));
     if (rec === "fotos" && m === "DELETE" && id) return adminExcluirFoto(env, +id);
   }
@@ -510,9 +511,15 @@ async function notasAtuais(env) {
     env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'finalizado' ORDER BY data"),
     env.DB.prepare("SELECT p.jogo_id, p.jogador_id, p.time, p.goleiro, p.gols, p.gols_contra FROM participacoes p JOIN jogos j ON j.id = p.jogo_id WHERE j.status = 'finalizado'"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agoraIso),
+    // resultado de atributos: o ciclo mais recente que já foi encerrado. Se ele foi reaberto, vale a foto do encerramento.
     env.DB.prepare(
-      `SELECT a.avaliado_id, a.atributo, a.nota FROM avaliacoes_atributos a
-        WHERE a.ciclo_id = (SELECT id FROM ciclos_atributos WHERE status = 'fechado' OR fim <= ?1 ORDER BY fim DESC LIMIT 1)`
+      `WITH ult AS (
+         SELECT c.id, (c.status = 'fechado' OR c.fim <= ?1) AS fechado FROM ciclos_atributos c
+          WHERE c.status = 'fechado' OR c.fim <= ?1 OR EXISTS (SELECT 1 FROM atributos_encerrados e WHERE e.ciclo_id = c.id)
+          ORDER BY c.id DESC LIMIT 1)
+       SELECT a.avaliado_id, a.atributo, a.nota FROM avaliacoes_atributos a, ult WHERE ult.fechado AND a.ciclo_id = ult.id
+       UNION ALL
+       SELECT e.avaliado_id, e.atributo, e.nota FROM atributos_encerrados e, ult WHERE NOT ult.fechado AND e.ciclo_id = ult.id`
     ).bind(agoraIso),
     env.DB.prepare("SELECT chave, valor FROM config"),
   ]);
@@ -746,6 +753,35 @@ async function adminAbrirCiclo(env, b) {
   return json({ ok: true, fim });
 }
 async function adminEncerrarCiclo(env, id) {
-  await env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado', fim = MIN(fim, ?) WHERE id = ?").bind(agora(), id).run();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado', fim = MIN(fim, ?) WHERE id = ?").bind(agora(), id),
+    ...fotografarCiclo(env, id),
+  ]);
   return json({ ok: true });
+}
+/** Guarda as notas do ciclo como estão agora (resultado que vale enquanto ele estiver reaberto). */
+const fotografarCiclo = (env, id) => [
+  env.DB.prepare("DELETE FROM atributos_encerrados WHERE ciclo_id = ?").bind(id),
+  env.DB.prepare(
+    `INSERT INTO atributos_encerrados (ciclo_id, votante_id, avaliado_id, atributo, nota)
+     SELECT ciclo_id, votante_id, avaliado_id, atributo, nota FROM avaliacoes_atributos WHERE ciclo_id = ?`
+  ).bind(id),
+];
+async function adminReabrirCiclo(env, id, b) {
+  const agoraIso = agora();
+  const [ciclo, aberto, foto] = await env.DB.batch([
+    env.DB.prepare("SELECT id, status, fim FROM ciclos_atributos WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT id FROM ciclos_atributos WHERE status = 'aberto' AND fim > ? AND id <> ?").bind(agoraIso, id),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM atributos_encerrados WHERE ciclo_id = ?").bind(id),
+  ]);
+  const c = ciclo.results[0];
+  if (!c) falha(404, "Avaliação não encontrada.");
+  if (c.status === "aberto" && c.fim > agoraIso) falha(409, "Essa avaliação já está aberta.");
+  if (aberto.results.length) falha(409, "Já existe outra avaliação de atributos aberta.");
+  const fim = await prazoCiclo(env, b);
+  await env.DB.batch([
+    ...(foto.results[0].n ? [] : fotografarCiclo(env, id)), // encerrada pelo prazo: guarda o resultado antes de reabrir
+    env.DB.prepare("UPDATE ciclos_atributos SET status = 'aberto', fim = ? WHERE id = ?").bind(fim, id),
+  ]);
+  return json({ ok: true, fim });
 }

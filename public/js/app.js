@@ -267,7 +267,12 @@ async function admVotacoes(c) {
          <button class="btn sec" onclick="admCiclo('prazo', ${ciclo.id})">Mudar prazo</button>
          <button class="btn sec" onclick="admCiclo('encerrar', ${ciclo.id})">Encerrar avaliação agora</button>
          <button class="btn sec" onclick="admAvisoCiclo('${ciclo.fim}')">📋 Aviso para o WhatsApp</button>`
-      : `${campoPrazo(null)}<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}
+      : `${campoPrazo(null)}
+         ${ciclo ? `<button class="btn ok" onclick="admCiclo('reabrir', ${ciclo.id})">Reabrir a última avaliação</button>
+           <button class="btn sec" onclick="admCiclo('abrir')">Abrir avaliação nova (do zero)</button>
+           <p class="note">Reabrir mantém todas as notas já dadas: quem faltou pode avaliar e quem já avaliou pode mudar.
+             Enquanto estiver reaberta, os cards continuam com o resultado do último encerramento.</p>`
+         : `<button class="btn ok" onclick="admCiclo('abrir')">Abrir avaliação de atributos</button>`}`}
     <div id="vt-adm-msg"></div></div>`;
 }
 async function admCardConvidado(id, on) {
@@ -299,8 +304,9 @@ function prazoEscolhido() {
 }
 async function admCiclo(acao, id) {
   try {
-    if (acao === "abrir") { const p = prazoEscolhido(); if (!confirm("Abrir a avaliação de atributos para todos os fixos?")) return; await API("POST", "/api/admin/ciclos", p); }
+    if (acao === "abrir") { const p = prazoEscolhido(); if (!confirm(document.querySelector("[onclick*=reabrir]") ? "Abrir uma avaliação NOVA, do zero? Todos vão ter que avaliar de novo. Para continuar a anterior, use “Reabrir”." : "Abrir a avaliação de atributos para todos os fixos?")) return; await API("POST", "/api/admin/ciclos", p); }
     else if (acao === "prazo") { await API("POST", `/api/admin/ciclos/${id}/prazo`, prazoEscolhido()); }
+    else if (acao === "reabrir") { const p = prazoEscolhido(); if (!confirm("Reabrir a última avaliação de atributos? As notas já dadas continuam valendo.")) return; await API("POST", `/api/admin/ciclos/${id}/reabrir`, p); }
     else { if (!confirm("Encerrar a avaliação agora? Os atributos passam a valer nos cards.")) return; await API("POST", `/api/admin/ciclos/${id}/encerrar`); }
     CARDS.dados = null; renderAdmin("votacoes");
   } catch (e) { $("#vt-adm-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }

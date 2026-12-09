@@ -25,5 +25,7 @@
   Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.
 - Craque da rodada: maior média do grupo após a votação encerrar (empate: todos; mínimo de max(3, `votos_min`) votos), calculado em `craquesDasRodadas`;
   conta como estatística (Destaques, ficha), aparece em Jogos e no topo de Cards e gera PNG (canvas) para o WhatsApp.
+- Avaliação de atributos pode ser reaberta (mantém as notas). Ao encerrar, as notas são copiadas para `atributos_encerrados`;
+  enquanto reaberta, os cards usam essa cópia.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

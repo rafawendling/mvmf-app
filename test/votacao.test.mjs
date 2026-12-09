@@ -168,6 +168,20 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   assert.equal(cRod.atributos.REF, 99);
   assert.ok(cRod.partes.atributos > 0);
 
+  // reabrir: mantém as notas, cards ficam com o resultado do encerramento até encerrar de novo
+  r = await chamar("POST", `/api/admin/ciclos/${ciclo.id}/reabrir`, { semPrazo: true }, ckAdm);
+  assert.equal(r.status, 200);
+  r = await chamar("POST", `/api/admin/ciclos/${ciclo.id}/reabrir`, { semPrazo: true }, ckAdm);
+  assert.equal(r.status, 409, "já está aberta");
+  r = await chamar("GET", "/api/votacao", null, jair.ck);
+  assert.equal(r.corpo.ciclo.jogadores.find(j => j.id === alvo.id).minhas.REF, 5, "notas antigas continuam");
+  await chamar("PUT", `/api/votacao/atributos/${alvo.id}`, { notas: { REF: 1, ELA: 4, POS: 4, SAI: 3, REP: 3, PES: 2 } }, jair.ck);
+  r = await chamar("GET", "/api/cards", null, ckAdm);
+  assert.equal(r.corpo.cards.find(c => c.nome === "Rodrigo").atributos.REF, 99, "reaberta: vale o resultado anterior");
+  await chamar("POST", `/api/admin/ciclos/${ciclo.id}/encerrar`, null, ckAdm);
+  r = await chamar("GET", "/api/cards", null, ckAdm);
+  assert.equal(r.corpo.cards.find(c => c.nome === "Rodrigo").atributos.REF, 40, "encerrada de novo: vale a nota nova");
+
   // sorteio usa a nota geral
   r = await chamar("GET", "/api/admin/sorteio?data=2026-12-19", null, ckAdm);
   const s = r.corpo.jogadores.find(j => j.nome === "Rodrigo");
