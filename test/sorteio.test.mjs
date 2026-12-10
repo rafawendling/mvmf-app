@@ -157,3 +157,21 @@ test("posições: cada posição dividida; meio defensivo e ofensivo só se mist
     assert.equal(meioA, 1, `semente ${s}: meios divididos`);
   }
 });
+
+test("sempre que possível separados: vale mais que o equilíbrio, cede às obrigatórias", () => {
+  const js = [5, 5, 1, 1, 1, 1, 1, 1].map((nota, i) => ({ id: i + 1, nome: "J" + (i + 1), tipo: "Fixo", pos1: "Ala", pos2: null, nota, jogaNoGol: false, jogouUltimo: true }));
+  for (let s = 1; s <= 10; s++) {
+    // 1 e 3 juntos desequilibra (um craque fica com o outro craque do outro lado) e mesmo assim são separados
+    const r = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 500, linhaPorTime: 4,
+      regras: [{ a: 1, b: 2, regra: "sempre_juntos" }, { a: 1, b: 3, regra: "sp_separados" }] });
+    const azul = id => r.azul.linha.some(j => j.id === id);
+    assert.equal(azul(1), azul(2));
+    assert.notEqual(azul(1), azul(3), `semente ${s}: 1 e 3 deviam ficar separados`);
+    // impossível: nunca juntos com 2 manda 1 e 3 para o mesmo time
+    const r2 = M.sortear({ jogadores: js, goleiros: [], rng: rngSemente(s), tentativas: 500, linhaPorTime: 4,
+      regras: [{ a: 1, b: 2, regra: "nunca_juntos" }, { a: 2, b: 3, regra: "nunca_juntos" }, { a: 1, b: 3, regra: "sp_separados" }] });
+    const az = id => r2.azul.linha.some(j => j.id === id);
+    assert.notEqual(az(1), az(2)); assert.notEqual(az(2), az(3));
+    assert.ok(r2.avisos.some(a => a.includes("não havia como separar")));
+  }
+});

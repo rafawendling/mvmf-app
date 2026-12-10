@@ -14,7 +14,8 @@
   - Convidados recebem votos e acumulam histórico, mas não votam.
   - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária), podem mudar.
   - `joga_no_gol`: jogador de linha que às vezes vai para o gol (ex.: Gabriel). O goleiro de cada jogo é definido no dia.
-  - Sorteio: potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos" (obrigatórias)
+  - Sorteio: potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos" (obrigatórias),
+    "sempre que possível separados" (`sp_separados`, custo 30: o equilíbrio nunca a quebra, só outras regras)
     e "preferencialmente separados/juntos" (custo `peso_regra_preferencial`, quebradas se desequilibrarem os times);
     também time fixo (sempre/preferencialmente no Azul ou Verde), grupo "nunca todos no mesmo time" e as opções
     `rodizio_banco`, `dividir_convidados`, `equilibrar_atributos` (desligadas por padrão).

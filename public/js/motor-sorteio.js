@@ -88,6 +88,8 @@
       // preferenciais: seguidas enquanto custarem menos que `pesoPref` de diferença de força
       if (r.regra === "pref_separados" && a === b) c += ctx.pesoPref;
       if (r.regra === "pref_juntos" && a !== b) c += ctx.pesoPref;
+      // "sempre que possível": acima de qualquer desequilíbrio, abaixo das obrigatórias
+      if (r.regra === "sp_separados" && a === b) c += 30;
     }
     // opção: convidados espalhados entre os times
     if (ctx.dividirConvidados) {
@@ -143,7 +145,7 @@
    * @param {object} o
    * @param {Array}  o.jogadores  presentes: {id, nome, tipo, pos1, pos2, nota, jogaNoGol, jogouUltimo}
    * @param {Array}  o.goleiros   ids dos goleiros do dia
-   * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'|'pref_separados'|'pref_juntos'}
+   * @param {Array}  o.regras     {a, b, regra: 'nunca_juntos'|'sempre_juntos'|'sp_separados'|'pref_separados'|'pref_juntos'}
    * @param {number} o.pesoPref   custo de quebrar uma regra preferencial (padrão 1,5)
    * @param {object} o.ultimoLado {id: 'Azul'|'Verde'} do jogo anterior
    * @param {boolean} o.rodizio   rodízio do banco (jogador.foiReserva = reserva no jogo anterior)
@@ -235,6 +237,8 @@
         avisos.push(`Não foi possível respeitar a regra entre ${porId[r.a].nome} e ${porId[r.b].nome}.`);
       if ((r.regra === "pref_separados" && juntos) || (r.regra === "pref_juntos" && !juntos))
         avisos.push(`${porId[r.a].nome} e ${porId[r.b].nome} ficaram ${juntos ? "juntos" : "separados"} (regra preferencial) para os times ficarem equilibrados.`);
+      if (r.regra === "sp_separados" && juntos)
+        avisos.push(`${porId[r.a].nome} e ${porId[r.b].nome} ficaram juntos: não havia como separar sem quebrar uma regra obrigatória ou outra "sempre que possível".`);
     }
     const montar = (gk, linhaT, tit) => ({
       goleiro: gk, linha: linhaT, titulares: tit.titulares, reservas: tit.reservas,

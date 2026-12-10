@@ -432,6 +432,7 @@ function renderTimesDoDia() {
 
 const TIPOS_REGRA = {
   nunca_juntos: ["Nunca juntos", 2], sempre_juntos: ["Sempre juntos", 2],
+  sp_separados: ["Sempre que possível separados", 2],
   pref_separados: ["Preferencialmente separados", 2], pref_juntos: ["Preferencialmente juntos", 2],
   sempre_azul: ["Sempre no Azul", 1], sempre_verde: ["Sempre no Verde", 1],
   pref_azul: ["Preferencialmente no Azul", 1], pref_verde: ["Preferencialmente no Verde", 1],
@@ -449,7 +450,8 @@ async function admRegras(c) {
   const desc = r => { const n = r.nomes.map(x => `<b>${esc(x)}</b>`); return TIPOS_REGRA[r.regra][1] === 1 ? n[0] : r.regra === "grupo_espalhado" ? n.join(", ") : `${n[0]} e ${n[1]}`; };
   c.innerHTML = `<div class="card"><h3>Regras entre jogadores</h3>
     <p class="note"><b>Obrigatórias</b> (nunca, sempre, grupo): só são quebradas se for impossível cumprir.
-      <b>Preferenciais</b>: o sorteio segue, mas abre mão quando deixariam os times desequilibrados. Nos dois casos aparece um aviso.</p>
+      <b>Sempre que possível separados</b>: o equilíbrio nunca separa a dupla; só fica junta se não houver outro jeito por causa de outras regras.
+      <b>Preferenciais</b>: o sorteio segue, mas abre mão quando deixariam os times desequilibrados. Em todos os casos aparece um aviso.</p>
     <div class="form-grid">
       <label class="campo"><span>Regra</span><select id="rg-r" onchange="rgCampos()">${Object.entries(TIPOS_REGRA).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
       ${[1, 2, 3, 4].map(n => `<label class="campo rg-j" data-n="${n}"><span>Jogador ${n}</span><select id="rg-${n}">${opts}</select></label>`).join("")}

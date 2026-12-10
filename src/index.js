@@ -442,7 +442,7 @@ async function adminListarRegras(env) {
   const nome = Object.fromEntries(jog.results.map(j => [j.id, j.nome]));
   return json({ regras: r.results.map(x => ({ id: x.id, regra: x.regra, obs: x.obs, nomes: idsDaRegra(x).map(id => nome[id] || "?") })) });
 }
-const REGRAS_PAR = ["nunca_juntos", "sempre_juntos", "pref_separados", "pref_juntos"];
+const REGRAS_PAR = ["nunca_juntos", "sempre_juntos", "sp_separados", "pref_separados", "pref_juntos"];
 const REGRAS_TIME = ["sempre_azul", "sempre_verde", "pref_azul", "pref_verde"];
 const idsDaRegra = x => [x.jogador1_id, x.jogador2_id, ...JSON.parse(x.extra || "[]")].filter(v => v != null);
 async function adminCriarRegra(env, b) {
