@@ -175,3 +175,19 @@ test("sempre que possível separados: vale mais que o equilíbrio, cede às obri
     assert.ok(r2.avisos.some(a => a.includes("não havia como separar")));
   }
 });
+
+test("titulares: posição que ninguém cobre (nem como secundária) puxa quem estaria no banco", () => {
+  const j = (id, pos1, pos2, jogouUltimo) => ({ id, nome: "J" + id, tipo: "Fixo", pos1, pos2, nota: 3, jogouUltimo });
+  const linha = [j(1, "Meio ofensivo", "Meio defensivo", true), j(2, "Atacante", "Ala", true), j(3, "Meio defensivo", "Meio ofensivo", true),
+    j(4, "Atacante", "Meio ofensivo", true), j(5, "Ala", "Meio ofensivo", false), j(6, "Ala", "Meio ofensivo", false), j(7, "Defesa", null, false)];
+  for (let s = 1; s <= 20; s++) {
+    const { titulares, reservas } = M.definirTitulares(linha, 6, rngSemente(s));
+    assert.ok(titulares.some(x => x.id === 7), `semente ${s}: o defensor devia começar`);
+    assert.ok([5, 6].includes(reservas[0].id));
+  }
+  // se alguém já cobre a defesa como secundária, segue a regra normal
+  const linha2 = linha.map(x => x.id === 2 ? { ...x, pos2: "Defesa" } : x);
+  const bancos = new Set();
+  for (let s = 1; s <= 30; s++) bancos.add(M.definirTitulares(linha2, 6, rngSemente(s)).reservas[0].id);
+  assert.ok(!bancos.has(1) && !bancos.has(2) && !bancos.has(3) && !bancos.has(4));
+});

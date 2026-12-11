@@ -127,10 +127,14 @@
     while (titulares.length < Math.min(vagas, linha.length)) {
       const menorFaixa = Math.min(...restantes.map(faixa));
       const candidatos = restantes.filter(j => faixa(j) === menorFaixa);
+      // posições já cobertas pelos titulares, contando a posição secundária
+      const cobertas = new Set(titulares.flatMap(t => [grupo(t.pos1), grupo(t.pos2)]).filter(Boolean));
       const nota = j => {
         const g1 = grupo(j.pos1), g2 = grupo(j.pos2);
         const falta = g => (g ? ALVO_TITULARES[g] - cont[g] : 0);
-        return falta(g1) + 0.5 * Math.max(0, falta(g2));
+        // quem cobre uma posição que ninguém cobre (nem como secundária) vem primeiro
+        const descoberta = (g1 && !cobertas.has(g1) ? 10 : 0) + (g2 && !cobertas.has(g2) ? 5 : 0);
+        return descoberta + falta(g1) + 0.5 * Math.max(0, falta(g2));
       };
       candidatos.sort((x, y) => nota(y) - nota(x));
       const esc = candidatos[0];

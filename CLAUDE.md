@@ -21,6 +21,8 @@
     `rodizio_banco`, `dividir_convidados`, `equilibrar_atributos` (desligadas por padrão).
   - Posições equilibradas no sorteio (`peso_posicao`): cada posição principal dividida entre os times; meio defensivo e
     meio ofensivo contam separados e só se misturam quando não há par.
+  - Titulares/banco: primeiro quem jogou o jogo anterior (convidados por último); no empate, quem cobre uma posição que
+    nenhum titular cobre — nem como posição secundária — começa jogando (`definirTitulares`).
   - Pé preferencial (`jogadores.pe`: Destro, Canhoto, Ambidestro): aparece no card e desempata o sorteio dividindo os canhotos (`peso_pe`).
 - Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
   atributos pesam conforme a posição principal (padrão em `PESOS_POSICAO`, ajustável nas chaves `pp_<posição>_<atributo>`,
