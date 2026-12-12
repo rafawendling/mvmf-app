@@ -1,4 +1,10 @@
 /* Estatísticas, rankings e histórico de jogos (portado do site de 2026) */
+/* ordem de exibição dos times: defesa, ala, meio defensivo, meio ofensivo, atacante; sem posição no fim */
+const ORDEM_POS = ["Goleiro", "Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
+function porPosicao(a, b) {
+  const i = x => { const k = ORDEM_POS.indexOf(x?.pos_principal); return k < 0 ? 99 : k; };
+  return i(a) - i(b) || String(a?.nome ?? "").localeCompare(String(b?.nome ?? ""), "pt-BR");
+}
 let DADOS = null; // resposta bruta de /api/publico/dados (usada também em "Times do dia")
 /* =====================================================================
    Utilidades

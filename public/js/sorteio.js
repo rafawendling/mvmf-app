@@ -64,7 +64,7 @@ const SR = (() => {
   /* ---------------- resultado ---------------- */
   function timeLista(nome) {
     const ids = Object.entries(E.times).filter(([, v]) => v.time === nome).map(([id, v]) => ({ id: +id, ...v }));
-    const porPapel = p => ids.filter(x => x.papel === p).map(x => jog(x.id)).filter(Boolean).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const porPapel = p => ids.filter(x => x.papel === p).map(x => jog(x.id)).filter(Boolean).sort(porPosicao);
     return { gol: porPapel("gol"), titulares: porPapel("titular"), reservas: porPapel("reserva") };
   }
   function forca(nome) {
@@ -200,7 +200,9 @@ const SR = (() => {
         const nomeId = Object.fromEntries(d.jogadores.map(j => [j.id, j.nome])), dataJ = Object.fromEntries(d.jogos.map(j => [j.id, j.data]));
         const camisa = {};
         d.participacoes.slice().sort((x, y) => dataJ[x.jogo_id].localeCompare(dataJ[y.jogo_id])).forEach(p => { if (p.camisa != null) camisa[p.jogador_id] = p.camisa; });
-        const lista = nome => Object.entries(E.times).filter(([, v]) => v.time === nome).map(([id, v]) => ({
+        const papelOrdem = { gol: 0, titular: 1, reserva: 2 };
+        const lista = nome => Object.entries(E.times).filter(([, v]) => v.time === nome)
+          .sort(([a, va], [b, vb]) => papelOrdem[va.papel] - papelOrdem[vb.papel] || porPosicao(jog(+a), jog(+b))).map(([id, v]) => ({
           nome: nomeId[id], goleiro: v.papel === "gol", titular: v.papel !== "reserva", camisa: camisa[id] ?? "", gols: 0, gc: 0, adv: false,
         }));
         await api("PUT", "/api/admin/jogos/" + E.data, { status: "escalado", azul: lista("Azul"), verde: lista("Verde") });

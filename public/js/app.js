@@ -418,8 +418,8 @@ function renderTimesDoDia() {
   const ps = DADOS.participacoes.filter(p => p.jogo_id === esc_.id);
   const [y, m, d] = esc_.data.split("-");
   const time = (t, k) => {
-    const lt = ps.filter(p => p.time === t).sort((a, b) => a.ordem - b.ordem);
-    const li = p => { const j = nome[p.jogador_id] || {}; return `<li><span class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span><span class="num">${p.camisa ?? ""}</span></li>`; };
+    const lt = ps.filter(p => p.time === t).sort((a, b) => porPosicao(nome[a.jogador_id], nome[b.jogador_id]));
+    const li = p => { const j = nome[p.jogador_id] || {}; return `<li><span class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span></li>`; };
     const gol = lt.filter(p => p.goleiro), tit = lt.filter(p => !p.goleiro && p.titular !== 0), res = lt.filter(p => !p.goleiro && p.titular === 0);
     return `<div class="card time-card ${k}"><h3>${t}</h3>
       <div class="papel">🧤 Goleiro</div><ul class="tl">${gol.map(li).join("") || "<li>—</li>"}</ul>
