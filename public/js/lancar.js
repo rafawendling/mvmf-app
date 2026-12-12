@@ -98,9 +98,18 @@ const LC = (() => {
       await carregarBase();
       try { J = JSON.parse(localStorage.getItem(RASCUNHO)); } catch (e) { J = null; }
       if (!J || !J.azul) J = novoJogo();
+      // jogo com escalação publicada (sorteio) abre já preenchido, a não ser que haja um rascunho desse mesmo dia
+      const esc_ = BASE.jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
+      const vazio = !J.azul.length && !J.verde.length;
+      if (esc_ && !(J.editando && J.data === esc_.data) && (vazio || J.data < esc_.data)) { J = novoJogo(esc_.data); return this.abrir(); }
       render();
     },
-    mudarData(d) { J.data = d; J.editando = false; guardar(); render(); },
+    mudarData(d) {
+      const vazio = !J.azul.length && !J.verde.length;
+      J.data = d; J.editando = false; guardar();
+      if (vazio && status(d) === "escalado") return this.abrir();
+      render();
+    },
     obs(v) { J.obs = v; guardar(); },
     add(k) {
       const nome = document.getElementById("sel-" + k).value;
