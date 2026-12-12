@@ -618,7 +618,7 @@ async function minhaVotacao(env, u) {
       env.DB.prepare("SELECT avaliado_id, nota FROM votos WHERE jogo_id = ? AND votante_id = ?").bind(jg.id, u.id),
     ]);
     const m = Object.fromEntries(meus.results.map(v => [v.avaliado_id, v.nota]));
-    out.jogos.push({ ...jg, jogadores: ps.results.map(p => ({ ...p, minha: m[p.id] ?? null })) });
+    out.jogos.push({ ...jg, enviado: meus.results.length > 0, jogadores: ps.results.map(p => ({ ...p, minha: m[p.id] ?? null })) });
   }
   const c = ciclo.results[0];
   if (c) {
@@ -635,12 +635,15 @@ async function minhaVotacao(env, u) {
 
 async function votarJogo(env, u, jogoId, b) {
   if (u.tipo !== "Fixo") falha(403, "Só jogadores fixos votam.");
-  const [jg, ps] = await env.DB.batch([
+  const [jg, ps, ja] = await env.DB.batch([
     env.DB.prepare("SELECT id, votacao_ate FROM jogos WHERE id = ? AND status = 'finalizado'").bind(jogoId),
     env.DB.prepare("SELECT jogador_id FROM participacoes WHERE jogo_id = ?").bind(jogoId),
+    env.DB.prepare("SELECT 1 FROM votos WHERE jogo_id = ? AND votante_id = ? LIMIT 1").bind(jogoId, u.id),
   ]);
   const jogo = jg.results[0];
   if (!jogo || !jogo.votacao_ate || jogo.votacao_ate <= agora()) falha(400, "A votação deste jogo está encerrada.");
+  // o envio é definitivo: quem já mandou as notas não muda mais
+  if (ja.results.length) falha(400, "Você já enviou suas notas desta rodada.");
   const ids = new Set(ps.results.map(p => p.jogador_id));
   if (!ids.has(u.id)) falha(403, "Só vota quem jogou.");
   const notas = (b.notas || []).filter(x => x.nota != null && x.nota !== "").map(x => ({ id: +x.id, nota: +x.nota }));
@@ -649,13 +652,12 @@ async function votarJogo(env, u, jogoId, b) {
     if (!ids.has(x.id)) falha(400, "Só dá para votar em quem jogou.");
     if (!Number.isInteger(x.nota) || x.nota < 1 || x.nota > 5) falha(400, "As notas vão de 1 a 5.");
   }
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM votos WHERE jogo_id = ? AND votante_id = ?").bind(jogoId, u.id),
-    env.DB.prepare(
-      `INSERT INTO votos (jogo_id, votante_id, avaliado_id, nota, criado_em)
-       SELECT ?1, ?2, CAST(value->>'id' AS INTEGER), CAST(value->>'nota' AS INTEGER), ?3 FROM json_each(?4)`
-    ).bind(jogoId, u.id, agora(), JSON.stringify(notas)),
-  ]);
+  if (!notas.length) falha(400, "Dê nota para pelo menos um jogador.");
+  // INSERT simples: o UNIQUE (jogo, votante, avaliado) barra um segundo envio que chegue ao mesmo tempo
+  await env.DB.prepare(
+    `INSERT INTO votos (jogo_id, votante_id, avaliado_id, nota, criado_em)
+     SELECT ?1, ?2, CAST(value->>'id' AS INTEGER), CAST(value->>'nota' AS INTEGER), ?3 FROM json_each(?4)`
+  ).bind(jogoId, u.id, agora(), JSON.stringify(notas)).run();
   return json({ ok: true, votos: notas.length });
 }
 

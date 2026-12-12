@@ -412,3 +412,14 @@ header.hero::after{inset:0;width:auto;height:auto;border-radius:0;background:#ff
 .cfg-grade input{width:52px;text-align:center;font:inherit;padding:5px;border:1px solid var(--line);border-radius:7px}
 .cfg-barra{position:sticky;bottom:0;background:var(--bg,#f3f4f6);padding:10px 0;display:flex;align-items:center;gap:12px;z-index:5}
 .cfg-grupo .cfg-row{grid-template-columns:1fr minmax(120px,210px)}.cfg-grupo .cfg-row select,.cfg-grupo .cfg-row input{width:100%}
+/* card de craque: nota da rodada no canto e quadros do jogo no lugar dos atributos */
+.cd-ovr.cq{font-size:34px;letter-spacing:-1px;line-height:1}
+.cd-pos.cq{font-size:11px;letter-spacing:1px;color:#f4cf63;margin-top:5px}
+.cd-quadros{position:absolute;top:320px;left:0;right:0;z-index:2;display:flex;justify-content:center;gap:7px}
+.cd-quadros div{width:62px;height:52px;border-radius:10px;border:1px solid rgba(244,207,99,.55);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.cd-quadros div:nth-child(2){width:86px}
+.t-azul .cd-quadros div{background:rgba(8,24,48,.55)}.t-verde .cd-quadros div{background:rgba(5,32,16,.55)}
+.cd-quadros b{font-size:21px;font-weight:900;line-height:1}
+.cd-quadros span{font-size:8.5px;font-weight:800;letter-spacing:.8px;color:#f4cf63;white-space:nowrap}
+.faixa-craque .cd-sub{top:296px}
+.faixa-craque .cd-frente:has(.cd-nome.duas) .cd-sub{top:300px}

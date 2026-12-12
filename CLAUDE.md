@@ -11,6 +11,7 @@
   - Mínimo de presença (config `min_presenca`, padrão 30%) vale para todos os rankings; quem não atinge vai para o fim em cinza.
   - Gol contra sempre tem autor (linha do jogador que fez). Placar = gols do time + gols contra do adversário.
   - Votação: notas de 1 a 5, só fixos que jogaram votam, ninguém vota em si, voto anônimo, descarte de extremos configurável.
+    O envio das notas da rodada é definitivo (confirmação no app; o servidor recusa segundo envio).
   - Convidados recebem votos e acumulam histórico, mas não votam.
   - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária), podem mudar.
   - `joga_no_gol`: jogador de linha que às vezes vai para o gol (ex.: Gabriel). O goleiro de cada jogo é definido no dia.
@@ -33,6 +34,7 @@
   Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.
 - Craque da rodada: maior média do grupo após a votação encerrar (empate: todos; mínimo de max(3, `votos_min`) votos), calculado em `craquesDasRodadas`;
   conta como estatística (Destaques, ficha), aparece em Jogos e no topo de Cards e gera PNG (canvas) para o WhatsApp.
+  O card do craque não mostra nota geral nem atributos (e não vira): nota da rodada no canto e quadros do jogo (gols ou sofridos, placar, votos).
 - Avaliação de atributos pode ser reaberta (mantém as notas). Ao encerrar, as notas são copiadas para `atributos_encerrados`;
   enquanto reaberta, os cards usam essa cópia.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.

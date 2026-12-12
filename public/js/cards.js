@@ -4,6 +4,16 @@ const SIGLAS_NOME = { FIN: "Finalização", PAS: "Passe", DRI: "Drible", DEF: "D
   REF: "Reflexo", ELA: "Elasticidade", POS: "Posicionamento", SAI: "Saída do gol", REP: "Reposição", PES: "Jogo com os pés" };
 const ORDEM_LINHA = ["FIN", "DRI", "PAS", "DEF", "VEL", "FIS"], ORDEM_GOL = ["REF", "ELA", "POS", "SAI", "REP", "PES"];
 const ABREV_POS = { "Goleiro": "GOL", "Defesa": "DEF", "Ala": "ALA", "Meio defensivo": "MD", "Meio ofensivo": "MO", "Atacante": "ATA" };
+/* quadros do card de craque: gols (ou gols sofridos do goleiro), placar e votos */
+function quadrosCraque(cr) {
+  const [pro, contra] = String(cr.placar || "0×0").split("×").map(Number);
+  const res = pro > contra ? "VENCEU" : pro < contra ? "PERDEU" : "EMPATOU";
+  return [
+    cr.goleiro ? [contra, contra === 1 ? "SOFRIDO" : "SOFRIDOS"] : [cr.gols || 0, cr.gols === 1 ? "GOL" : "GOLS"],
+    [cr.placar, `${cr.time.toUpperCase()} ${res}`],
+    [cr.votos ?? "–", cr.votos === 1 ? "VOTO" : "VOTOS"],
+  ];
+}
 const n1c = x => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
 /* nome do card: até 11 letras grande; até 14 menor; mais que isso em duas linhas (quebra no espaço mais ao meio) */
 function linhasNome(nome) {
@@ -52,6 +62,17 @@ function frenteCard(c) {
   const attrs = ordem.map(s => `<div title="${SIGLAS_NOME[s]}"><b>${c.atributos && c.atributos[s] != null ? c.atributos[s] : "–"}</b><span>${s === "PES" ? "PÉS" : s}</span></div>`).join("");
   const pos = [c.pos1, c.pe].filter(Boolean).map(p => p.toUpperCase()).join(" · ");
   const cr = c.especial;
+  if (cr) return `<div class="cd-face cd-frente">
+    <div class="cd-raios"></div>
+    ${fotoHTML(c, "cd-foto")}
+    <div class="cd-topo"><div class="cd-ovr cq">${n1c(cr.media)}</div><div class="cd-pos cq">NOTA</div></div>
+    <img class="cd-esc" src="/escudo.png" alt="">
+    <div class="cd-selo">★ CRAQUE DA RODADA · ${dm(cr.data)} ★</div>
+    ${nomeCardHTML(c.nome)}
+    <div class="cd-sub">${esc([cr.goleiro ? "GOLEIRO" : (c.pos1 || "").toUpperCase(), cr.time.toUpperCase()].filter(Boolean).join(" · "))}</div>
+    <div class="cd-quadros">${quadrosCraque(cr).map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("")}</div>
+    <div class="cd-rod">MVMF · RODADA ${cr.data.split("-").reverse().join("/")}</div>
+  </div>`;
   return `<div class="cd-face cd-frente">
     <div class="cd-brilho"></div>${cr ? '<div class="cd-raios"></div>' : ""}
     ${fotoHTML(c, "cd-foto")}
@@ -97,8 +118,8 @@ function versoCard(c) {
 
 function cardHTML(c, escala = 1) {
   return `<div class="cd-wrap" style="width:${300 * escala}px;height:${430 * escala}px">
-    <div class="cd faixa-${c.faixa}${c.especial ? " t-" + c.especial.time.toLowerCase() : ""}" style="transform:scale(${escala})" onclick="this.classList.toggle('virado')">
-      <div class="cd-giro">${frenteCard(c)}${versoCard(c)}</div>
+    <div class="cd faixa-${c.faixa}${c.especial ? " t-" + c.especial.time.toLowerCase() : ""}" style="transform:scale(${escala})"${c.especial ? "" : ` onclick="this.classList.toggle('virado')"`}>
+      <div class="cd-giro">${frenteCard(c)}${c.especial ? "" : versoCard(c)}</div>
     </div></div>`;
 }
 
@@ -204,8 +225,8 @@ async function imagemCraque(c) {
   retArred(g, 41.5, 16.5, 217, 229, 17); g.strokeStyle = ouro; g.lineWidth = 3; g.stroke();
   // nota e posição
   retArred(g, 14, 18, 62, 80, 12); g.fillStyle = azul ? "rgba(10,30,60,.6)" : "rgba(6,40,20,.6)"; g.fill(); g.strokeStyle = ouro; g.lineWidth = 1.5; g.stroke();
-  g.fillStyle = "#fff"; g.textAlign = "center"; g.font = fonte(900, 44); espaco("-2px"); g.fillText(c.overall ?? "–", 45, 62);
-  g.font = fonte(800, 16); espaco("0px"); g.fillText(ABREV_POS[c.pos1] || "—", 45, 88);
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.font = fonte(900, 34); espaco("-1px"); g.fillText(n1c(cr.media), 45, 60);
+  g.font = fonte(800, 11); espaco("1px"); g.fillStyle = ouro; g.fillText("NOTA", 45, 86); g.fillStyle = "#fff";
   // escudo
   try {
     const esc_ = await carregarImg("/escudo.png");
@@ -226,16 +247,16 @@ async function imagemCraque(c) {
   if (ln.length === 2) { g.font = fonte(900, 19); g.fillText(ln[0].toUpperCase(), 150, 272); g.fillText(ln[1].toUpperCase(), 150, 292); }
   else { g.font = fonte(900, c.nome.length > 11 ? 22 : 27); g.fillText(c.nome.toUpperCase(), 150, 284); }
   espaco(".5px"); g.font = fonte(700, 11); g.fillStyle = "rgba(255,255,255,.85)";
-  g.fillText(`NOTA ${n1c(cr.media)}${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}`, 150, ln.length === 2 ? 306 : 303);
-  g.fillStyle = "rgba(244,207,99,.8)"; g.fillRect(40, 310, 220, 1.5);
-  // atributos
-  const ordem = c.goleiro ? ORDEM_GOL : ORDEM_LINHA;
-  espaco("0px");
-  ordem.forEach((sg2, i) => {
-    const x = i % 2 ? 165 : 40, y = 337 + Math.floor(i / 2) * 27;
-    g.textAlign = "right"; g.font = fonte(900, 16.5); g.fillStyle = "#fff";
-    g.fillText(c.atributos && c.atributos[sg2] != null ? c.atributos[sg2] : "–", x + 26, y);
-    g.textAlign = "left"; g.font = fonte(600, 16.5); g.fillText(sg2 === "PES" ? "PÉS" : sg2, x + 34, y);
+  g.fillText([cr.goleiro ? "GOLEIRO" : (c.pos1 || "").toUpperCase(), cr.time.toUpperCase()].filter(Boolean).join(" · "), 150, ln.length === 2 ? 308 : 304);
+  // quadros do jogo
+  const qs = quadrosCraque(cr), ws = [62, 86, 62], gap = 7, y0 = 320, hq = 52;
+  let x = 150 - (ws.reduce((a, b) => a + b) + gap * 2) / 2;
+  qs.forEach(([v, t], i) => {
+    retArred(g, x, y0, ws[i], hq, 10); g.fillStyle = azul ? "rgba(8,24,48,.55)" : "rgba(5,32,16,.55)"; g.fill();
+    g.strokeStyle = "rgba(244,207,99,.55)"; g.lineWidth = 1; g.stroke();
+    g.textAlign = "center"; g.fillStyle = "#fff"; g.font = fonte(900, 21); espaco("0px"); g.fillText(String(v), x + ws[i] / 2, y0 + 26);
+    g.fillStyle = ouro; g.font = fonte(800, t.length > 11 ? 7.5 : 8.5); espaco(".8px"); g.fillText(t, x + ws[i] / 2, y0 + 42);
+    x += ws[i] + gap;
   });
   g.textAlign = "center"; g.font = fonte(800, 10); espaco("2px"); g.fillStyle = "rgba(255,255,255,.6)";
   g.fillText(`MVMF · RODADA ${cr.data.split("-").reverse().join("/")}`, 150, 412);

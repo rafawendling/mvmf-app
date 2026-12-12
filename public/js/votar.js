@@ -28,8 +28,14 @@ function desenharVotar(msg = "") {
   let h = msg;
   if (!d.jogos.length && !d.ciclo) h += `<div class="card"><p class="note">Nenhuma votação aberta para você agora. Depois de cada jogo, quem jogou tem um prazo para dar as notas.</p></div>`;
   for (const jg of d.jogos) {
-    VT.notas[jg.id] ||= Object.fromEntries(jg.jogadores.map(p => [p.id, p.minha]));
     const [y, m, dd] = jg.data.split("-");
+    if (jg.enviado) {
+      h += `<div class="card"><h3>Jogo de ${dd}/${m}/${y}</h3>
+        <div class="msg ok">✅ Você já votou nesta rodada. Suas notas foram enviadas e não podem mais ser mudadas.</div>
+        <p class="note">O resultado sai quando a votação fechar (${fmtDataHora(jg.votacao_ate)}).</p></div>`;
+      continue;
+    }
+    VT.notas[jg.id] ||= Object.fromEntries(jg.jogadores.map(p => [p.id, p.minha]));
     const linha = p => `<div class="vt-linha">
         <div class="vt-nome"><b class="${p.tipo === "Convidado" ? "conv" : ""}">${esc(p.nome)}</b><small>${[p.goleiro ? "🧤 goleiro" : ABREV_POS[p.pos_principal], p.gols ? `${p.gols} gol${p.gols > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</small></div>
         <div class="vt-notas">${[1, 2, 3, 4, 5].map(n => `<button class="${VT.notas[jg.id][p.id] === n ? "on" : ""}" title="${ROTULO_NOTA[n]}" onclick="VT.notas[${jg.id}][${p.id}]=${n};renderVotarLocal()">${n}</button>`).join("")}</div>
@@ -37,9 +43,10 @@ function desenharVotar(msg = "") {
     const time = t => { const ps = jg.jogadores.filter(p => p.time === t); return ps.length ? `<div class="vt-time ${t.toLowerCase()}"><h4>${t}</h4>${ps.map(linha).join("")}</div>` : ""; };
     const faltam = jg.jogadores.filter(p => VT.notas[jg.id][p.id] == null).length;
     h += `<div class="card"><h3>Jogo de ${dd}/${m}/${y}</h3>
-      <p class="note">Dê uma nota de 1 a 5 para cada um que jogou: 1 fraco · 2 abaixo · 3 normal · 4 bom · 5 craque. O voto é anônimo e dá para mudar até ${fmtDataHora(jg.votacao_ate)}. Se não viu alguém jogar, pode deixar em branco.</p>
+      <p class="note">Dê uma nota de 1 a 5 para cada um que jogou: 1 fraco · 2 abaixo · 3 normal · 4 bom · 5 craque. O voto é anônimo. A votação fecha em ${fmtDataHora(jg.votacao_ate)}. Se não viu alguém jogar, pode deixar em branco.
+        <b>Depois de enviar, não dá para mudar.</b></p>
       <div class="vt-times">${time("Azul")}${time("Verde")}</div>
-      <button class="btn ok" style="width:100%;margin-top:10px" onclick="salvarVotosJogo(${jg.id})">Salvar votos${faltam ? ` (${faltam} em branco)` : ""}</button>
+      <button class="btn ok" style="width:100%;margin-top:10px" onclick="salvarVotosJogo(${jg.id})">Enviar notas${faltam ? ` (${faltam} em branco)` : ""}</button>
       <div id="vt-msg-${jg.id}"></div></div>`;
   }
   if (d.ciclo) h += renderCiclo(d.ciclo);
@@ -50,10 +57,13 @@ function renderVotarLocal() { const y = window.scrollY; desenharVotar(); window.
 
 async function salvarVotosJogo(id) {
   const notas = Object.entries(VT.notas[id]).filter(([, n]) => n != null).map(([pid, nota]) => ({ id: +pid, nota }));
+  if (!notas.length) { $("#vt-msg-" + id).innerHTML = `<div class="msg err">Dê nota para pelo menos um jogador.</div>`; return; }
+  const brancos = Object.values(VT.notas[id]).filter(n => n == null).length;
+  if (!confirm(`Enviar suas notas e encerrar o seu voto?${brancos ? `\n\n${brancos} jogador${brancos > 1 ? "es ficaram" : " ficou"} em branco.` : ""}\n\nDepois de enviar, não dá para mudar.`)) return;
   try {
     await API("PUT", `/api/votacao/jogo/${id}`, { notas });
     delete VT.notas[id];
-    await renderVotar(`<div class="msg ok">✅ Votos salvos (${notas.length}). Obrigado!</div>`);
+    await renderVotar(`<div class="msg ok">✅ Notas enviadas (${notas.length}). Obrigado!</div>`);
     atualizarSelo();
   } catch (e) { $("#vt-msg-" + id).innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }

@@ -97,10 +97,14 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: marcos.id, nota: 3 }] }, ckYuri);
   assert.equal(r.status, 403, "só vota quem jogou");
 
-  // votos válidos (e regravar substitui)
+  // votos válidos; o envio é definitivo (não dá para mandar de novo)
+  r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [] }, jair.ck);
+  assert.equal(r.status, 400, "envio vazio");
   r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: jg.jogadores.map(p => ({ id: p.id, nota: 4 })) }, jair.ck);
   assert.equal(r.status, 200);
   r = await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: jg.jogadores.map(p => ({ id: p.id, nota: 5 })) }, jair.ck);
+  assert.equal(r.status, 400, "já enviou");
+  assert.ok((await chamar("GET", "/api/votacao", null, jair.ck)).corpo.jogos[0].enviado);
   const qtd = (await DB.prepare("SELECT COUNT(*) AS n FROM votos").first()).n;
   assert.equal(qtd, jg.jogadores.length);
   await chamar("PUT", `/api/votacao/jogo/${jg.id}`, { notas: [{ id: jair.id, nota: 2 }, { id: marcos.id, nota: 5 }] }, diego.ck);
@@ -133,7 +137,7 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   r = await chamar("GET", "/api/cards", null, "");
   assert.equal(r.corpo.publico, true);
   cMarcos = r.corpo.cards.find(c => c.nome === "Marcos");
-  assert.equal(cMarcos.rodadas.at(-1).media, 5);
+  assert.equal(cMarcos.rodadas.at(-1).media, 4.5, "4 do Jair (primeiro envio vale) e 5 do Diego");
   assert.ok(!("partes" in cMarcos), "detalhe da nota só para o admin");
   assert.equal(r.corpo.craque, null, "craque exige 3 votos");
   assert.deepEqual((await chamar("GET", "/api/publico/dados")).corpo.craques, []);

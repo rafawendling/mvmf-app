@@ -96,7 +96,7 @@ export function craquesDasRodadas({ jogos, participacoes, votos, config = {} }) 
     for (const x of medias.filter(x => Math.abs(x.media - max) < 1e-9)) {
       const p = ps.find(q => q.jogador_id === x.id); if (!p) continue;
       out.push({ jogo_id: jg.id, data: jg.data, jogador_id: x.id, media: Math.round(x.media * 100) / 100, votos: x.votos,
-        time: p.time, gols: p.gols || 0, placar: placar[p.time].join("×") });
+        time: p.time, goleiro: !!p.goleiro, gols: p.gols || 0, placar: placar[p.time].join("×") });
     }
   }
   return out;
