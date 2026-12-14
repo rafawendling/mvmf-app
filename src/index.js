@@ -455,12 +455,14 @@ async function dadosLista(env, data) {
     env.DB.prepare("SELECT * FROM listas_presenca WHERE data = ?").bind(data),
     env.DB.prepare(`SELECT p.jogador_id, p.vai, p.no_gol, p.quando, p.por_id, j.nome, j.tipo, j.pos_principal
                       FROM presencas p JOIN jogadores j ON j.id = p.jogador_id WHERE p.data = ?`).bind(data),
-    env.DB.prepare("SELECT id, nome FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo' ORDER BY nome"),
+    env.DB.prepare("SELECT id, nome, pos_principal, joga_no_gol FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo' ORDER BY nome"),
   ]);
   const R = regrasDaLista(cfg, data, lst.results[0]);
   const L = montarLista(R, pres.results);
   const responderam = new Set(pres.results.map(x => x.jogador_id));
-  return { cfg, R, L, pres: pres.results, semResposta: fixos.results.filter(j => !responderam.has(j.id)).map(j => j.nome) };
+  const semResposta = fixos.results.filter(j => !responderam.has(j.id))
+    .map(j => ({ id: j.id, nome: j.nome, gol: j.pos_principal === "Goleiro" || !!j.joga_no_gol }));
+  return { cfg, R, L, pres: pres.results, semResposta };
 }
 async function verPresenca(env, u, data) {
   const { cfg, R, L, pres, semResposta } = await dadosLista(env, data);
@@ -473,7 +475,10 @@ async function verPresenca(env, u, data) {
     eu: { vai: minha ? !!minha.vai : null, no_gol: !!minha?.no_gol, podeGol: eu?.pos_principal === "Goleiro" || !!eu?.joga_no_gol,
       goleiroPadrao: eu?.pos_principal === "Goleiro",
       posicao: pos(L.linha) || pos(L.goleiros) || 0, fila: pos(L.fila) || pos(L.filaGol) || 0 },
-    ...L, semResposta,
+    ...L,
+    // quem não vai e quem não respondeu: só para quem organiza (a tela do jogador fica simples)
+    naoVao: pode(u, "presenca_gerenciar") ? L.naoVao : [],
+    semResposta: pode(u, "presenca_gerenciar") ? semResposta : [], faltam: semResposta.length,
   });
 }
 async function gravarPresenca(env, data, jogadorId, vai, noGol, porId) {
@@ -508,7 +513,9 @@ async function adminMarcarPresenca(env, adm, data, b) {
 async function adminSalvarLista(env, data, b) {
   dataValida(data);
   const iso = v => v ? new Date(v).toISOString() : null;
-  if (b.abrirAgora) {
+  if (b.fecharAgora) {
+    await env.DB.prepare("INSERT INTO listas_presenca (data, fecha_em) VALUES (?1, ?2) ON CONFLICT(data) DO UPDATE SET fecha_em = ?2").bind(data, agora()).run();
+  } else if (b.abrirAgora) {
     await env.DB.prepare("INSERT INTO listas_presenca (data, abre_em) VALUES (?1, ?2) ON CONFLICT(data) DO UPDATE SET abre_em = ?2").bind(data, agora()).run();
   } else {
     const vl = b.vagas_linha === "" || b.vagas_linha == null ? null : Math.max(0, Math.min(40, +b.vagas_linha | 0));

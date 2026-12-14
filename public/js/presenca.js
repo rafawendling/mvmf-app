@@ -31,92 +31,153 @@ function resumoPresenca() {
   return { txt: cont, cls: "" };
 }
 
+/* ---------- bloco no topo da tela inicial: responder a lista com um toque ---------- */
+function topoPresenca() {
+  if (!presencaLigada() || !temPerm("presenca_confirmar")) return "";
+  const d = PR.dados, L = d.lista, eu = d.eu, dia = diaJogoTxt(L.data, L.hora);
+  const sobra = `${d.linha.length} de ${L.vagas_linha} vagas`;
+  const faixa = (cls, ic, t, sub, mudar) => `<div class="tp-faixa ${cls}" onclick="abrirAba('presenca')"><span class="ic">${ic}</span>
+    <div><b>${t}</b><small>${sub}</small></div>${mudar ? `<button onclick="event.stopPropagation();abrirAba('presenca')">Mudar</button>` : ""}</div>`;
+  if (L.situacao === "encerrada") return "";
+  if (L.situacao === "nao_aberta") return faixa("cz", "🗓️", L.abre_em ? `Lista de ${dm(L.data)} abre ${quandoTxt(L.abre_em)}` : `Lista de ${dm(L.data)} ainda não abriu`, "Você recebe um aviso quando abrir");
+  if (eu.vai === true) return eu.fila ? faixa("az", "⏳", `Você está na fila · ${eu.fila}º`, `${dia} · se alguém desistir, você entra`, true)
+    : faixa("vd", "✅", `Você vai${eu.no_gol ? " no gol" : ""} · nº ${eu.posicao} da lista`, `${dia} · ${sobra}`, true);
+  if (eu.vai === false) return faixa("cz", "❌", "Você não vai", dia, L.situacao === "aberta");
+  if (L.situacao === "fechada") return faixa("cz", "🔒", "A lista fechou", `${dia} · para entrar, fale com o organizador`);
+  const pct = Math.min(100, Math.round(d.linha.length / Math.max(1, L.vagas_linha) * 100));
+  return `<div class="tp-bloco"><div class="t"><b>✋ ${dia}</b><small>fecha ${quandoTxt(L.fecha_em)}</small></div>
+    <h3>Você vai?</h3>
+    <div class="bts"><button class="s" onclick="prConfirmar(true)">✅ Vou</button><button onclick="prConfirmar(false)">❌ Não vou</button></div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="rod"><span>${d.linha.length} de ${L.vagas_linha} vagas na linha</span><a href="#presenca" onclick="abrirAba('presenca');return false">Ver lista ›</a></div></div>`;
+}
+
+/* ---------- tela de presença do jogador (simples) ---------- */
 async function renderPresencaApp(msg = "") {
   const alvo = $("#presenca");
-  alvo.innerHTML = `<p class="note">Carregando…</p>`;
+  if (!PR.dados) alvo.innerHTML = `<p class="note">Carregando…</p>`;
   await carregarPresenca();
   const d = PR.dados;
   if (!d) { alvo.innerHTML = `<div class="msg err">Não consegui carregar a lista.</div>`; return; }
   if (d.desligado) { alvo.innerHTML = `<div class="card"><p class="note">A presença pelo app está desligada. O organizador marca quem vai no sorteio.</p></div>`; return; }
   const L = d.lista, eu = d.eu, confirma = temPerm("presenca_confirmar");
-  const sitTxt = {
-    nao_aberta: L.abre_em ? `A lista abre ${quandoTxt(L.abre_em)}.` : "A lista ainda não foi aberta pelo organizador.",
-    aberta: `Confirme até ${quandoTxt(L.fecha_em)} · fixos têm prioridade até ${quandoTxt(L.prioridade_ate)}.`,
-    fechada: "A lista fechou. Dá para desistir até o jogo; para entrar, fale com o organizador.",
-    encerrada: "Este jogo já começou.",
-  }[L.situacao];
-  const meu = eu.vai === true ? (eu.fila ? `<div class="pr-st az">Você está na <b>fila de espera</b> · ${eu.fila}º. Se alguém desistir, você entra.</div>`
-      : `<div class="pr-st vd">✅ Você está confirmado${eu.no_gol ? " <b>no gol</b>" : ""} · nº ${eu.posicao} da lista</div>`)
-    : eu.vai === false ? `<div class="pr-st">Você marcou que <b>não vai</b>.</div>` : "";
+  const p = PV.d?.modulo && PV.d.previsao && !PV.d.previsao.cedo && !PV.d.previsao.erro && PV.d.previsao.data === L.data ? PV.d.previsao : null;
+  const linhaInfo = [PV.d?.local ? "📍 " + esc(PV.d.local.split(",")[0]) : "", p ? `${p.icone} ${p.temp}° · chuva ${p.chuva}%` : ""].filter(Boolean).join(" · ");
   const pode = confirma && (L.situacao === "aberta" || (L.situacao === "fechada" && eu.vai));
-  const botoes = pode ? `<div class="pr-bts">
-      <button class="pr-bt ${eu.vai === true ? "sim" : ""}" onclick="prConfirmar(true)" ${L.situacao !== "aberta" ? "disabled" : ""}>✅ Vou</button>
-      <button class="pr-bt ${eu.vai === false ? "nao" : ""}" onclick="prConfirmar(false)">❌ Não vou</button></div>
-    ${eu.podeGol && eu.vai ? `<label class="pr-gol"><input type="checkbox" ${eu.no_gol ? "checked" : ""} onchange="prConfirmar(true, this.checked)"> 🧤 Vou jogar no gol</label>` : ""}` : "";
-  const item = (x, i, fila) => `<div class="pr-li"><span><span class="n">${i + 1}</span><span class="${x.tipo === "Convidado" ? "conv" : ""}">${esc(x.nome)}</span>
-      ${x.por_admin ? '<small class="note"> · pelo organizador</small>' : ""}</span>
-      <span class="pr-dir"><i>${quandoTxt(x.quando)}</i>${d.gerenciar ? `<button class="x" title="Tirar da lista" onclick="prMarcar(${x.id}, null)">×</button>` : ""}</span></div>`;
-  const bloco = (t, lista, fila) => lista.length ? `<div class="pr-tag">${t}</div>${lista.map((x, i) => item(x, i, fila)).join("")}` : "";
-  const cont = `<div class="pr-cont"><div><b>${d.linha.length}/${L.vagas_linha}</b><span>LINHA</span></div><div><b>${d.goleiros.length}/${L.vagas_gol}</b><span>GOLEIROS</span></div>
-    <div><b>${d.fila.length + d.filaGol.length}</b><span>NA FILA</span></div></div>`;
-  let h = `${msg}<div class="card"><h3>${diaJogoTxt(L.data, L.hora)}</h3><p class="note">${sitTxt}</p>${L.obs ? `<div class="msg info">${esc(L.obs)}</div>` : ""}
-      ${botoes}${meu}${cont}</div>
-    ${blocoPrevisao(L.data)}
-    <div class="card">${bloco("Goleiros", d.goleiros)}${bloco(`Linha · ${d.linha.length} de ${L.vagas_linha}`, d.linha)}
-      ${bloco("Fila de espera · goleiros", d.filaGol, true)}${bloco("Fila de espera", d.fila, true)}
-      ${d.naoVao.length ? `<div class="pr-tag">Não vão</div><p class="note">${d.naoVao.map(x => esc(x.nome)).join(", ")}</p>` : ""}
-      ${d.semResposta.length ? `<div class="pr-tag">Ainda não responderam</div><p class="note">${esc(d.semResposta.join(", "))}</p>` : ""}
-      ${!d.goleiros.length && !d.linha.length ? `<p class="note">Ninguém confirmou ainda.</p>` : ""}</div>`;
-  if (d.gerenciar) h += await painelOrganizador(d);
-  alvo.innerHTML = h;
+  let topo;
+  if (L.situacao === "nao_aberta") topo = `<div class="pz-fech"><span>🗓️</span><b>${L.abre_em ? `A lista abre ${quandoTxt(L.abre_em)}` : "A lista ainda não abriu"}</b>
+      <p class="note">${L.prioridade_ate ? `Fixos têm prioridade até ${quandoTxt(L.prioridade_ate)}.<br>` : ""}Você recebe um aviso quando abrir.</p></div>`;
+  else {
+    const st = eu.vai === true ? (eu.fila ? `<div class="pz-st az">⏳ Você está na fila · ${eu.fila}º<small>Se alguém desistir, você entra e recebe um aviso</small></div>`
+        : `<div class="pz-st vd">Você está confirmado${eu.no_gol ? " no gol" : ""} · nº ${eu.posicao}</div>`)
+      : eu.vai === false ? `<div class="pz-st">Você marcou que não vai</div>` : "";
+    const prazo = L.situacao === "aberta" ? `Pode mudar até ${quandoTxt(L.fecha_em)}` : L.situacao === "fechada" ? "A lista fechou. Dá para desistir até o jogo." : "O jogo já começou.";
+    topo = `${pode ? `<div class="pz-vou"><button class="${eu.vai === true ? "s" : ""}" onclick="prConfirmar(true)" ${L.situacao !== "aberta" ? "disabled" : ""}>✅ Vou</button>
+        <button class="${eu.vai === false ? "n" : ""}" onclick="prConfirmar(false)">❌ Não vou</button></div>` : ""}
+      ${pode && eu.podeGol && eu.vai ? `<div class="pz-sw"><button class="${eu.no_gol ? "" : "on"}" onclick="prConfirmar(true, false)">⚽ Na linha</button><button class="${eu.no_gol ? "on" : ""}" onclick="prConfirmar(true, true)">🧤 No gol</button></div>` : ""}
+      ${st}<p class="note pz-prazo">${prazo}</p>`;
+  }
+  const nomes = (lista, ini = 1) => `<div class="pz-nomes">${lista.map((x, i) => `<span class="${x.id === EU?.id ? "eu" : ""}"><i>${i + ini}</i>${esc(x.nome)}${x.id === EU?.id ? " (você)" : ""}</span>`).join("")}</div>`;
+  const prog = (t, n, v) => `<div class="pz-prog"><span>${t}</span><span>${n} de ${v}${v > n ? ` · sobram ${v - n}` : " · completo"}</span></div><div class="pz-bar"><i style="width:${Math.min(100, n / Math.max(1, v) * 100)}%"></i></div>`;
+  const fila = [...d.filaGol, ...d.fila];
+  alvo.innerHTML = `${msg}<div class="card pz-jogo"><div class="d">${diaJogoTxt(L.data, L.hora)}</div>${linhaInfo ? `<div class="l">${linhaInfo}</div>` : ""}
+      ${L.obs ? `<div class="msg info">${esc(L.obs)}</div>` : ""}${topo}</div>
+    ${L.situacao !== "nao_aberta" ? `<div class="card">${prog("Linha", d.linha.length, L.vagas_linha)}${d.linha.length ? nomes(d.linha) : `<p class="note">Ninguém confirmou ainda.</p>`}
+      <div style="margin-top:14px">${prog("🧤 Goleiros", d.goleiros.length, L.vagas_gol)}</div>${nomes(d.goleiros)}
+      <p class="note" style="margin-top:12px">Fila de espera: ${fila.length ? "" : "ninguém"}</p>${fila.length ? nomes(fila) : ""}</div>` : ""}
+    ${PV.d?.agenda ? `<a class="card pz-cal" href="/api/agenda.ics">📅 Adicionar ao calendário</a>` : ""}
+    ${d.gerenciar ? `<button class="btn dk pz-org" onclick="abrirAba('lista')">📋 Organizar a lista</button>` : ""}`;
 }
 async function prConfirmar(vai, noGol) {
   const d = PR.dados;
   if (noGol === undefined) noGol = vai && (d.eu.vai ? d.eu.no_gol : d.eu.goleiroPadrao);
-  try { await API("PUT", "/api/presenca", { data: d.lista.data, vai, no_gol: !!noGol }); renderPresencaApp(); }
-  catch (e) { renderPresencaApp(`<div class="msg err">${esc(e.message)}</div>`); }
+  const naInicio = document.body.classList.contains("em-inicio");
+  try {
+    await API("PUT", "/api/presenca", { data: d.lista.data, vai, no_gol: !!noGol });
+    if (naInicio) { await carregarPresenca(); renderInicio(); } else renderPresencaApp();
+  } catch (e) { if (naInicio) alert(e.message); else renderPresencaApp(`<div class="msg err">${esc(e.message)}</div>`); }
 }
 
+/* ---------- lista do próximo jogo (quem organiza) ---------- */
+const podeOrganizar = () => presencaLigada() && !!PR.dados.gerenciar;
+function resumoLista() {
+  const d = PR.dados, L = d.lista;
+  if (L.situacao === "nao_aberta") return `${diaJogoTxt(L.data).split(",")[0].slice(0, 3)} ${dm(L.data)} · ${L.abre_em ? "abre " + quandoTxt(L.abre_em) : "ainda fechada"} · toque para abrir agora`;
+  return `${dm(L.data)} · ${d.linha.length}/${L.vagas_linha} na linha · ${d.goleiros.length}/${L.vagas_gol} goleiros${d.faltam ? ` · ${d.faltam} sem resposta` : ""}`;
+}
+async function renderListaOrg(msg = "") {
+  const alvo = $("#lista-org");
+  if (!PR.dados) alvo.innerHTML = `<p class="note">Carregando…</p>`;
+  await carregarPresenca();
+  const d = PR.dados;
+  if (!d || d.desligado || !d.gerenciar) { alvo.innerHTML = `<div class="msg err">Sem acesso à lista.</div>`; return; }
+  const L = d.lista;
+  const chip = { nao_aberta: `<span class="chip o">● AINDA FECHADA${L.abre_em ? " · abre " + quandoTxt(L.abre_em) : ""}</span>`,
+    aberta: `<span class="chip g">● ABERTA · fecha ${quandoTxt(L.fecha_em)}</span>`, fechada: `<span class="chip">● FECHADA</span>`, encerrada: `<span class="chip">● JOGO JÁ COMEÇOU</span>` }[L.situacao];
+  const acao = L.situacao === "nao_aberta" ? `<button class="btn ok pz-larg" onclick="prAbrirAgora()">✋ Abrir a lista agora</button><p class="note">Todos recebem a notificação “Lista aberta”.</p>`
+    : L.situacao === "aberta" ? `<button class="btn sec peq" onclick="prFecharAgora()">Fechar agora</button>` : "";
+  const item = (x, i) => `<div class="pz-li"><span>${i === null ? "🧤" : `<i>${i + 1}</i>`} ${esc(x.nome)}${x.por_admin ? ' <small class="note">· pelo organizador</small>' : ""}</span>
+    <button class="x" title="Tirar da lista" onclick="prMarcar(${x.id}, null)">×</button></div>`;
+  if (!PR.jogadores) try { PR.jogadores = (await API("GET", "/api/admin/jogadores")).jogadores.filter(j => j.ativo); } catch (e) { PR.jogadores = []; }
+  const marcados = new Set([...d.goleiros, ...d.linha, ...d.fila, ...d.filaGol, ...d.naoVao, ...d.semResposta].map(x => x.id));
+  const outros = PR.jogadores.filter(j => !marcados.has(j.id));
+  alvo.innerHTML = `${msg}<div class="card"><div class="pz-cab">${chip}${L.situacao === "aberta" ? acao : ""}</div>
+      ${L.situacao === "nao_aberta" ? acao : ""}
+      <div class="pr-cont"><div><b>${d.linha.length}/${L.vagas_linha}</b><span>LINHA</span></div><div><b>${d.goleiros.length}/${L.vagas_gol}</b><span>GOLEIROS</span></div>
+      <div><b>${d.fila.length + d.filaGol.length}</b><span>FILA</span></div></div></div>
+    ${d.semResposta.length ? `<div class="card"><h3>Faltam responder · ${d.semResposta.length}</h3><p class="note">Toque para marcar quem avisou por fora do app</p>
+      <div class="pz-mk">${d.semResposta.map(x => `<button onclick="prPerguntar(${x.id})">${esc(x.nome)}</button>`).join("")}</div></div>` : ""}
+    <div class="card"><h3>Confirmados</h3>
+      ${d.goleiros.map(x => item(x, null)).join("")}${d.linha.map((x, i) => item(x, i)).join("")}
+      ${!d.goleiros.length && !d.linha.length ? `<p class="note">Ninguém confirmou ainda.</p>` : ""}
+      ${d.filaGol.length + d.fila.length ? `<div class="pr-tag">Fila de espera</div>${[...d.filaGol, ...d.fila].map((x, i) => item(x, i)).join("")}` : ""}
+      ${d.naoVao.length ? `<div class="pr-tag">Não vão</div><div class="pz-mk">${d.naoVao.map(x => `<button onclick="prPerguntar(${x.id})">${esc(x.nome)}</button>`).join("")}</div>` : ""}</div>
+    ${outros.length ? `<details class="card cfg-grupo"><summary><h3>➕ Convidado ou outro jogador</h3><p class="note">Quem não é fixo ou não está na lista acima.</p></summary>
+      <div style="padding:0 16px 8px"><div class="pz-mk">${outros.map(j => `<button onclick="prPerguntar(${j.id})">${esc(j.nome)}${j.tipo === "Convidado" ? " · conv." : ""}</button>`).join("")}</div></div></details>` : ""}
+    <details class="card cfg-grupo"><summary><h3>⚙️ Vagas e prazos deste jogo</h3><p class="note">Só para ${diaJogoTxt(L.data)}. O padrão de todas as semanas fica em Configurações › Presença.</p></summary>
+      <div class="form-grid" style="padding:0 16px">
+        <label class="campo"><span>Vagas na linha</span><input id="pr-vl" type="number" min="0" value="${L.vagas_linha}"></label>
+        <label class="campo"><span>Vagas de goleiro</span><input id="pr-vg" type="number" min="0" value="${L.vagas_gol}"></label>
+        <label class="campo"><span>Abre</span><input id="pr-ab" type="datetime-local" value="${paraLocalInput(L.abre_em)}"></label>
+        <label class="campo"><span>Prioridade dos fixos até</span><input id="pr-pr" type="datetime-local" value="${paraLocalInput(L.prioridade_ate)}"></label>
+        <label class="campo"><span>Fecha</span><input id="pr-fe" type="datetime-local" value="${paraLocalInput(L.fecha_em)}"></label>
+        <label class="campo"><span>Aviso na lista (opcional)</span><input id="pr-obs" value="${esc(L.obs || "")}" placeholder="ex.: jogo no campo 2"></label>
+      </div><div style="padding:0 16px 14px"><button class="btn ok" onclick="prSalvarLista()">Salvar</button></div></details>
+    <div class="pz-barra"><button class="btn sec" onclick="prWhats()">📋 WhatsApp</button>
+      ${temPerm("sorteio") ? `<button class="btn dk" onclick="SR.usarListaAoAbrir=true;abrirAba('admin','sorteio')">🎲 Sortear</button>` : ""}</div>
+    <div id="pz-sheet"></div>`;
+}
+function prPerguntar(id) {
+  const j = (PR.jogadores || []).find(x => x.id === id) || PR.dados.semResposta.find(x => x.id === id) || PR.dados.naoVao.find(x => x.id === id) || { nome: "" };
+  const gol = j.gol || j.pos_principal === "Goleiro" || !!j.joga_no_gol;
+  $("#pz-sheet").innerHTML = `<div class="pl-fundo" onclick="$('#pz-sheet').innerHTML=''"></div><div class="pl-sh"><small>MARCAR</small><h3>${esc(j.nome)}</h3>
+    <button class="btn ok pz-larg" onclick="prMarcar(${id}, true)">✅ Vai</button>
+    <div class="${gol ? "pl-dois" : ""}">${gol ? `<button class="btn sec" onclick="prMarcar(${id}, true, true)">🧤 Vai no gol</button>` : ""}
+      <button class="btn sec ${gol ? "" : "pz-larg"}" onclick="prMarcar(${id}, false)">❌ Não vai</button></div>
+    <button class="btn sec pz-larg" style="margin-top:8px" onclick="$('#pz-sheet').innerHTML=''">Cancelar</button></div>`;
+}
 /* ---------- organizador ---------- */
 const paraLocalInput = iso => { if (!iso) return ""; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-async function painelOrganizador(d) {
-  const L = d.lista;
-  if (!PR.jogadores) try { PR.jogadores = (await API("GET", "/api/admin/jogadores")).jogadores.filter(j => j.ativo); } catch (e) { PR.jogadores = []; }
-  const marcados = new Set([...d.goleiros, ...d.linha, ...d.fila, ...d.filaGol, ...d.naoVao].map(x => x.id));
-  const opts = PR.jogadores.filter(j => !marcados.has(j.id)).map(j => `<option value="${j.id}">${esc(j.nome)}${j.tipo === "Convidado" ? " (convidado)" : ""}</option>`).join("");
-  return `<div class="card"><h3>📋 Organizar a lista</h3>
-    ${L.situacao === "nao_aberta" ? `<div class="msg info">A lista ainda não abriu para os jogadores. <button class="btn ok peq" onclick="prAbrirAgora()">Abrir agora</button></div>` : ""}
-    <div class="form-grid">
-      <label class="campo"><span>Marcar por alguém</span><select id="pr-quem"><option value="">Escolha…</option>${opts}</select></label>
-      <label class="campo"><span>&nbsp;</span><span style="display:flex;gap:6px"><button class="btn ok peq" onclick="prMarcar(+$('#pr-quem').value, true)">Vai</button>
-        <button class="btn sec peq" onclick="prMarcar(+$('#pr-quem').value, true, true)">Vai no gol</button>
-        <button class="btn sec peq" onclick="prMarcar(+$('#pr-quem').value, false)">Não vai</button></span></label></div>
-    <p class="note">Para quem não usa o app. O × ao lado do nome tira a pessoa da lista.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-      ${temPerm("sorteio") ? `<button class="btn dk" onclick="SR.usarListaAoAbrir=true;abrirAba('admin','sorteio')">🎲 Levar para o sorteio</button>` : ""}
-      <button class="btn sec" onclick="prWhats()">📋 Copiar lista para o WhatsApp</button></div></div>
-  <details class="card cfg-grupo"><summary><h3>⚙️ Vagas e prazos deste jogo</h3><p class="note">Só para ${diaJogoTxt(L.data)}. O padrão de todas as semanas fica em Configurações › Presença.</p></summary>
-    <div class="form-grid" style="padding:0 16px">
-      <label class="campo"><span>Vagas na linha</span><input id="pr-vl" type="number" min="0" value="${L.vagas_linha}"></label>
-      <label class="campo"><span>Vagas de goleiro</span><input id="pr-vg" type="number" min="0" value="${L.vagas_gol}"></label>
-      <label class="campo"><span>Abre</span><input id="pr-ab" type="datetime-local" value="${paraLocalInput(L.abre_em)}"></label>
-      <label class="campo"><span>Prioridade dos fixos até</span><input id="pr-pr" type="datetime-local" value="${paraLocalInput(L.prioridade_ate)}"></label>
-      <label class="campo"><span>Fecha</span><input id="pr-fe" type="datetime-local" value="${paraLocalInput(L.fecha_em)}"></label>
-      <label class="campo"><span>Aviso na lista (opcional)</span><input id="pr-obs" value="${esc(L.obs || "")}" placeholder="ex.: jogo no campo 2"></label>
-    </div><div style="padding:0 16px"><button class="btn ok" onclick="prSalvarLista()">Salvar</button></div></details>`;
-}
 async function prMarcar(id, vai, noGol = false) {
   if (!id) return alert("Escolha o jogador.");
-  try { await API("PUT", `/api/admin/presenca/${PR.dados.lista.data}`, { jogador_id: id, vai, no_gol: noGol }); renderPresencaApp(); }
+  try { await API("PUT", `/api/admin/presenca/${PR.dados.lista.data}`, { jogador_id: id, vai, no_gol: noGol }); renderListaOrg(); }
   catch (e) { alert(e.message); }
 }
-async function prAbrirAgora() { await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { abrirAgora: true }); renderPresencaApp(); }
+async function prAbrirAgora() {
+  if (!confirm("Abrir a lista agora? Todos recebem a notificação.")) return;
+  await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { abrirAgora: true });
+  if (document.body.classList.contains("em-inicio")) { await carregarPresenca(); renderInicio(); } else renderListaOrg(`<div class="msg ok">Lista aberta.</div>`);
+}
+async function prFecharAgora() {
+  if (!confirm("Fechar a lista agora? Ninguém mais consegue confirmar; desistir continua valendo até o jogo.")) return;
+  await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { fecharAgora: true }); renderListaOrg(`<div class="msg ok">Lista fechada.</div>`);
+}
 async function prSalvarLista() {
   const v = s => $(s).value ? new Date($(s).value).toISOString() : null;
   try {
     await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { vagas_linha: $("#pr-vl").value, vagas_gol: $("#pr-vg").value,
       abre_em: v("#pr-ab"), prioridade_ate: v("#pr-pr"), fecha_em: v("#pr-fe"), obs: $("#pr-obs").value });
-    renderPresencaApp(`<div class="msg ok">Lista atualizada.</div>`);
+    renderListaOrg(`<div class="msg ok">Lista atualizada.</div>`);
   } catch (e) { alert(e.message); }
 }
 function prWhats() {

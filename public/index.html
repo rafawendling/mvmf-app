@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<div id="topo-pres" class="topo-pres"></div>
 <header class="hero">
   <div class="wrap brand">
     <img id="escudo" src="/escudo.png" alt="Escudo Menos Velozes Mais Furiosos">
@@ -26,7 +27,6 @@
   <div class="wrap"><div id="hero-info" class="hero-info"></div></div>
 </header>
 
-<div class="wrap"><div class="kpis" id="kpis"></div></div>
 
 <nav class="tabs" hidden><div class="wrap" id="tabs">
   <button data-t="hoje">⚽ Times do dia</button>
@@ -42,6 +42,7 @@
 
 <main class="wrap">
   <div id="voltar" class="voltar"><button onclick="abrirAba('inicio')">‹ Início</button></div>
+  <div id="abas-stats" class="abas-stats"></div>
   <section class="tab" id="t-inicio"><div id="inicio" class="inicio"></div></section>
   <div id="loading">Carregando…</div>
   <div id="err" class="warn"></div>
@@ -50,6 +51,7 @@
   <section class="tab on" id="t-classif">
     <h2>Classificação geral</h2>
     <div class="periodo"></div>
+    <div class="kpis" id="kpis"></div>
     <p class="note" id="nota-classif"></p>
     <div class="grid3" id="classif"></div>
   </section>
@@ -99,6 +101,7 @@
   <section class="tab" id="t-cards"><h2>Cards</h2><div id="cards"></div></section>
   <section class="tab" id="t-votar"><h2>Votar</h2><div id="votar"></div></section>
   <section class="tab" id="t-presenca"><h2>Presença</h2><div id="presenca"></div></section>
+  <section class="tab" id="t-lista"><h2>Lista do próximo jogo</h2><div id="lista-org"></div></section>
   <section class="tab" id="t-placar"><h2>Placar ao vivo</h2><div id="placar"></div></section>
   <section class="tab" id="t-fin"><h2>Financeiro</h2><div id="financeiro"></div></section>
   <section class="tab" id="t-conta"><h2>Minha conta</h2><div id="conta-corpo"></div></section>

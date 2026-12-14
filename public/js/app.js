@@ -16,9 +16,10 @@ let EU = null;                    // quem entrou (null = visitante)
 let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
 const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
 const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
-const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "placar", "fin", "conta", "entrar", "admin"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "lista", "placar", "fin", "conta", "entrar", "admin"];
+const ABAS_STATS = [["classif", "🏆 Classificação"], ["destaques", "📊 Destaques"], ["jogos", "🗓️ Jogos"], ["completo", "📋 Ranking"], ["goleiros", "🧤 Goleiros"]];
 const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
-  hoje: "Times do dia", cards: "Cards", votar: "Votar", placar: "Placar ao vivo", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
+  hoje: "Times do dia", cards: "Cards", votar: "Votar", lista: "Lista do próximo jogo", placar: "Placar ao vivo", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
 /* ---------------------------------------------------------------- navegação */
 function podeAba(t) {
@@ -27,6 +28,7 @@ function podeAba(t) {
   if (t === "votar") return !!EU && temPerm("votar") && EU.tipo === "Fixo";
   if (t === "conta") return !!EU;
   if (t === "presenca") return presencaLigada();
+  if (t === "lista") return podeOrganizar();
   if (t === "fin") return finLigado();
   if (t === "placar") return !!botaoPlacar();
   if (t === "admin") return !!EU && abasAdmin().length > 0;
@@ -38,6 +40,10 @@ function abrirAba(t, sub) {
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
   document.body.classList.toggle("em-inicio", t === "inicio");
   document.body.classList.toggle("com-kpis", t === "classif");
+  const stats = ESTATISTICAS.includes(t) && t !== "hoje";
+  document.body.classList.toggle("em-stats", stats);
+  if (stats) $("#abas-stats").innerHTML = ABAS_STATS.map(([k, n]) => `<button class="${k === t ? "on" : ""}" onclick="abrirAba('${k}')">${n}</button>`).join("");
+  if (t !== "inicio") $("#topo-pres").innerHTML = "";
   history.replaceState(null, "", "#" + t);
   scrollTo(0, 0);
   if (t === "inicio") renderInicio();
@@ -47,6 +53,7 @@ function abrirAba(t, sub) {
   if (t === "votar") renderVotar();
   if (t === "conta") renderConta();
   if (t === "presenca") renderPresencaApp();
+  if (t === "lista") renderListaOrg();
   if (t === "fin") renderFin();
   if (t === "placar") renderPlacar(); else if (typeof pararPlacar === "function") pararPlacar();
 }
@@ -77,36 +84,45 @@ function renderInicio() {
   const escalado = jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const ultimo = jogos.filter(j => j.status === "finalizado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const pl = ultimo ? placarJogo(ultimo) : null;
-  // faixa no topo: próximo jogo (com a lista), escalação publicada ou último jogo
-  const PL = presencaLigada() ? PR.dados.lista : null;
-  $("#hero-info").innerHTML = PL ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${diaJogoTxt(PL.data, PL.hora)}</b></div>`
-    : escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
+  // bloco de presença acima de tudo (só na tela inicial)
+  $("#topo-pres").innerHTML = topoPresenca();
+  // faixa no cabeçalho: times publicados ou último jogo
+  $("#hero-info").innerHTML = escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
     : ultimo ? `<div class="hi"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b></div>` : "";
   const pend = VT.pend || 0;
-  const b = [];
-  const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => b.push(`<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
-    <span class="i">${icone}</span><span class="tx"><b>${titulo}</b><span class="s">${sub}</span></span></button>`);
+  const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => `<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
+    <span class="i">${icone}</span><span class="tx"><b>${titulo}</b>${sub ? `<span class="s">${sub}</span>` : ""}</span></button>`;
+  const pq = (icone, titulo, acao, selo = "") => `<button class="bt-ini sm" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}<span class="i">${icone}</span><b>${titulo}</b></button>`;
+  const secao = (t, itens, cls = "grade-ini") => itens.length ? `<div class="ini-sec">${t}</div><div class="${cls}">${itens.join("")}</div>` : "";
   const bp = botaoPlacar();
-  if (bp && DADOS?.ao_vivo) bt(bp.t.slice(0, 2), bp.t.slice(3), bp.s, "abrirAba('placar')", bp.cls);
-  if (presencaLigada()) { const r = resumoPresenca(); bt("✋", "Presença", r.txt, "abrirAba('presenca')", "largo " + r.cls); }
-  if (podeAba("votar") && (pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : "Notas da rodada e atributos", "abrirAba('votar')", "dk largo", pend);
-  if (temPerm("estatisticas")) bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : "");
-  if (podeAba("votar") && !(pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", "Nada aberto agora", "abrirAba('votar')");
-  if (temPerm("estatisticas")) {
-    bt("🏆", "Classificação", "Aproveitamento, pontos e gols", "abrirAba('classif')");
-    bt("📊", "Destaques", "Artilharia, craques e gráficos", "abrirAba('destaques')");
-    bt("🗓️", "Jogos", ultimo ? `Último: Azul ${pl[0]}×${pl[1]}` : "Todos os placares", "abrirAba('jogos')");
-    bt("📋", "Ranking completo", "Filtros e ordenação", "abrirAba('completo')");
-    bt("🧤", "Goleiros", "Ranking dos goleiros", "abrirAba('goleiros')");
+  // organização
+  const org = [];
+  if (podeOrganizar()) org.push(bt("📋", "Lista do próximo jogo", resumoLista(), PR.dados.lista.situacao === "nao_aberta" ? "prAbrirAgora()" : "abrirAba('lista')", "org largo"));
+  if (abasAdmin().some(a => a[0] === "sorteio")) org.push(bt("🎲", "Sorteio", podeOrganizar() ? "Leva a lista junto" : "Sortear e publicar os times", "abrirAba('admin','sorteio')"));
+  if (bp && podeMarcar()) org.push(bt("⏱️", "Placar ao vivo", DADOS?.ao_vivo ? "Jogo em andamento" : bp.s, "abrirAba('placar')", DADOS?.ao_vivo ? "vivo" : ""));
+  // agora
+  const agora = [];
+  if (DADOS?.ao_vivo && bp && !podeMarcar()) agora.push(bt("🔴", "Ao vivo", "Acompanhe o placar do jogo", "abrirAba('placar')", "vivo largo"));
+  if (podeAba("votar")) agora.push(bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : VT.dados?.jogos?.length || VT.dados?.ciclo ? "Notas da rodada e atributos" : "Nada aberto agora", "abrirAba('votar')", pend ? "dk" : "", pend));
+  if (temPerm("estatisticas")) agora.push(bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : ""));
+  // estatísticas e meu
+  const fin = finLigado() ? resumoFin() : null;
+  const meu = [];
+  if (podeAba("cards")) meu.push(pq("🃏", "Cards", "abrirAba('cards')"));
+  if (fin) meu.push(pq("💰", "Financeiro", "abrirAba('fin')", fin.cls === "rv" ? "!" : ""));
+  const adm = ADMIN_BOTOES.filter(([k]) => k !== "sorteio" && abasAdmin().some(a => a[0] === k)).map(([k, icone, titulo]) => pq(icone, titulo === "Configurações" ? "Config." : titulo === "Acessos e perfis" ? "Acessos" : titulo, `abrirAba('admin','${k}')`));
+  let h = secao("ORGANIZAÇÃO", org) + secao("AGORA", agora);
+  if (org.length || adm.length) {
+    // quem organiza: estatísticas compactas junto de "meu"; minha conta no fim
+    const linha = temPerm("estatisticas") ? [pq("📊", "Estatísticas", "abrirAba('classif')"), ...meu] : meu;
+    h += secao(temPerm("estatisticas") ? "ESTATÍSTICAS E MEU" : "MEU", linha, "grade-sm");
+    h += secao("ADMINISTRAÇÃO", [...adm, ...(EU ? [pq("👤", "Minha conta", "abrirAba('conta')")] : [])], "grade-sm");
+  } else {
+    if (temPerm("estatisticas")) h += secao("ESTATÍSTICAS", [bt("📊", "Estatísticas do grupo", "Classificação, destaques, jogos, ranking e goleiros", "abrirAba('classif')", "largo")]);
+    h += secao("MEU", [...meu, ...(EU ? [pq("👤", "Minha conta", "abrirAba('conta')")] : [])], "grade-sm");
   }
-  if (bp && !DADOS?.ao_vivo) bt(bp.t.slice(0, 2), bp.t.slice(3), bp.s, "abrirAba('placar')", bp.cls + (escalado ? " vd" : ""));
-  if (finLigado()) { const r = resumoFin(); bt("💰", "Financeiro", r.txt, "abrirAba('fin')", r.cls); }
-  if (podeAba("cards")) bt("🃏", "Cards", DADOS?.config?.cards_publicos ? "Cards e craque da rodada" : "Só você vê por enquanto", "abrirAba('cards')");
-  // gestão (cada botão só aparece com a permissão)
-  for (const [k, icone, titulo, sub] of ADMIN_BOTOES) if (abasAdmin().some(a => a[0] === k)) bt(icone, titulo, sub, `abrirAba('admin','${k}')`, "adm");
-  if (EU) bt("👤", "Minha conta", "Foto, notificações e avisos", "abrirAba('conta')");
-  $("#inicio").innerHTML = `<div class="grade-ini">${b.join("")}</div>${EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
-    <button class="btn" onclick="abrirAba('entrar')">Entrar</button></div>`}`;
+  $("#inicio").innerHTML = h + (EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
+    <button class="btn" onclick="abrirAba('entrar')">Entrar</button></div>`);
 }
 
 /* ---------------------------------------------------------------- minha conta */

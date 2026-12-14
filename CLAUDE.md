@@ -44,6 +44,11 @@
 - Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` (ajustes de um jogo só); próximo jogo por
   `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
   confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
+  Tela inicial: bloco "Você vai?" acima de tudo (`#topo-pres`, `topoPresenca`, só na tela inicial) vira faixa depois de responder.
+  A tela do jogador é simples (sem horários, "não vão" e "faltam responder" — o servidor só manda isso para `presenca_gerenciar`).
+  Quem organiza usa a aba `lista` (`renderListaOrg`): abrir/fechar agora (`abrirAgora`/`fecharAgora`), faltam responder
+  com um toque, vagas e prazos, WhatsApp e Sortear. Tela inicial em seções (Organização, Agora, Estatísticas, Meu,
+  Administração); as 5 estatísticas viram um botão só com abas (`ABAS_STATS`, `#abas-stats`).
 - Notificações (`modulo_notificacoes`, `src/push.js`): Web Push sem dependências (RFC 8291 + VAPID); chaves VAPID geradas
   pelo próprio Worker na tabela `chaves` (nunca no repositório). `notificar()` põe na `notif_fila` só os aparelhos de quem quer o
   tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez

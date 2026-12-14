@@ -58,7 +58,23 @@ test("presença pela API: confirmar, desistir, organizador marca e o sorteio rec
   r = await chamar("GET", "/api/admin/sorteio?data=" + data, null, adm);
   assert.deepEqual(r.corpo.lista.linha, [id("Yuri")]);
   assert.deepEqual(r.corpo.lista.goleiros, [id("Rodrigo")]);
-  // lista fechada: não confirma mais
+  // quem organiza vê quem falta responder (com id, para marcar com um toque)
+  r = await chamar("GET", "/api/presenca?data=" + data, null, adm);
+  assert.ok(r.corpo.semResposta.length > 0 && r.corpo.semResposta[0].id && r.corpo.faltam === r.corpo.semResposta.length);
+  // jogador comum não vê "não vão" nem "faltam responder", só a contagem
+  await chamar("PUT", "/api/admin/jogadores/" + id("Yuri"), { ...jogadores.find(j => j.nome === "Yuri"), celular: "51988887777" }, adm);
+  await chamar("POST", "/api/auth/criar-pin", { celular: "51988887777", pin: "1111" });
+  await chamar("POST", `/api/admin/acessos/${id("Yuri")}/aprovar`, null, adm);
+  const yuri = (await chamar("POST", "/api/auth/entrar", { celular: "51988887777", pin: "1111" })).cookie;
+  r = await chamar("GET", "/api/presenca?data=" + data, null, yuri);
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  assert.deepEqual(r.corpo.naoVao, []); assert.deepEqual(r.corpo.semResposta, []); assert.ok(r.corpo.faltam > 0);
+  assert.equal(r.corpo.gerenciar, false);
+  // fechar agora: ninguém confirma mais
+  await chamar("PUT", "/api/admin/listas/" + data, { fecharAgora: true }, adm);
+  r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
+  assert.equal(r.status, 400);
+  // lista fechada pelos prazos: não confirma mais
   await chamar("PUT", "/api/admin/listas/" + data, { abre_em: "2020-01-01T00:00:00Z", fecha_em: "2020-01-02T00:00:00Z" }, adm);
   r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
   assert.equal(r.status, 400);

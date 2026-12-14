@@ -46,6 +46,8 @@ test("notificações: inscrever, preferências, times publicados e fila enviada 
     const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env, { waitUntil: p => pend.push(p) });
     const sc = r.headers.get("set-cookie"); return { status: r.status, corpo: await r.json().catch(() => null), cookie: sc ? sc.split(";")[0] : null };
   };
+  // presença desligada: a lista abrindo (depende do dia em que o teste roda) não pode mandar aviso aqui
+  await DB.prepare("UPDATE config SET valor = '0' WHERE chave = 'modulo_presenca'").run();
   const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
   await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres.find(j => j.nome === "Rafael").id });
   const ck = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
