@@ -12,36 +12,106 @@ async function API(metodo, url, dados) {
   return j;
 }
 
-let EU = null;
-const ABAS = ["hoje", "cards", "votar", "classif", "goleiros", "completo", "destaques", "jogos", "entrar", "admin"];
+let EU = null;                    // quem entrou (null = visitante)
+let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
+const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
+const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "conta", "entrar", "admin"];
+const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
+  hoje: "Times do dia", cards: "Cards", votar: "Votar", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
 /* ---------------------------------------------------------------- navegação */
-function abrirAba(t) {
-  if (!ABAS.includes(t)) t = "classif";
-  if (t === "admin" && !(EU && EU.papel === "admin")) t = EU ? "classif" : "entrar";
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+function podeAba(t) {
+  if (ESTATISTICAS.includes(t)) return temPerm("estatisticas");
+  if (t === "cards") return temPerm("cards_todos") || (temPerm("cards") && !!DADOS?.config?.cards_publicos);
+  if (t === "votar") return !!EU && temPerm("votar") && EU.tipo === "Fixo";
+  if (t === "conta") return !!EU;
+  if (t === "admin") return !!EU && abasAdmin().length > 0;
+  return true;
+}
+function abrirAba(t, sub) {
+  if (!ABAS.includes(t)) t = "inicio";
+  if (t !== "inicio" && t !== "entrar" && !podeAba(t)) t = EU ? "inicio" : (DADOS || t === "inicio" ? "inicio" : "entrar");
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
+  document.body.classList.toggle("em-inicio", t === "inicio");
+  document.body.classList.toggle("com-kpis", t === "classif");
   history.replaceState(null, "", "#" + t);
+  scrollTo(0, 0);
+  if (t === "inicio") renderInicio();
   if (t === "entrar") renderEntrar();
-  if (t === "admin") renderAdmin();
+  if (t === "admin") renderAdmin(sub);
   if (t === "cards") renderCards();
   if (t === "votar") renderVotar();
+  if (t === "conta") renderConta();
 }
-$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) abrirAba(b.dataset.t); });
 
 /* ---------------------------------------------------------------- conta */
 async function carregarEu() {
-  try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; } catch (e) { EU = null; }
-  $("#tab-admin").hidden = !(EU && EU.papel === "admin");
+  try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; PERMS = new Set(r.perms || []); } catch (e) { EU = null; PERMS = new Set(); }
   atualizarSelo();
   $("#conta").innerHTML = EU
-    ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b></div><button class="btn-claro" onclick="sair()">Sair</button>`
+    ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b><small>${esc(EU.perfil || "")}</small></div><button class="btn-claro" onclick="sair()">Sair</button>`
     : `<button class="btn-claro" onclick="abrirAba('entrar')">Entrar</button>`;
 }
 async function sair() {
   await API("POST", "/api/auth/sair").catch(() => {});
   await carregarEu();
-  abrirAba("classif");
+  abrirAba("inicio");
+}
+
+/* ---------------------------------------------------------------- início: botões por perfil */
+function placarJogo(jg) {
+  const ps = DADOS.participacoes.filter(p => p.jogo_id === jg.id);
+  const g = t => ps.filter(p => p.time === t).reduce((a, p) => a + (p.gols || 0), 0) + ps.filter(p => p.time !== t).reduce((a, p) => a + (p.gols_contra || 0), 0);
+  return [g("Azul"), g("Verde")];
+}
+function renderInicio() {
+  const D = DADOS, jogos = D ? D.jogos : [];
+  const escalado = jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
+  const ultimo = jogos.filter(j => j.status === "finalizado").sort((a, b) => b.data.localeCompare(a.data))[0];
+  const pl = ultimo ? placarJogo(ultimo) : null;
+  // faixa no topo: escalação publicada ou último jogo
+  $("#hero-info").innerHTML = escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
+    : ultimo ? `<div class="hi"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b></div>` : "";
+  const pend = VT.pend || 0;
+  const b = [];
+  const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => b.push(`<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
+    <span class="i">${icone}</span><b>${titulo}</b><span class="s">${sub}</span></button>`);
+  if (podeAba("votar") && (pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : "Notas da rodada e atributos", "abrirAba('votar')", "dk largo", pend);
+  if (temPerm("estatisticas")) bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : "");
+  if (podeAba("votar") && !(pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", "Nada aberto agora", "abrirAba('votar')");
+  if (temPerm("estatisticas")) {
+    bt("🏆", "Classificação", "Aproveitamento, pontos e gols", "abrirAba('classif')");
+    bt("📊", "Destaques", "Artilharia, craques e gráficos", "abrirAba('destaques')");
+    bt("🗓️", "Jogos", ultimo ? `Último: Azul ${pl[0]}×${pl[1]}` : "Todos os placares", "abrirAba('jogos')");
+    bt("📋", "Ranking completo", "Filtros e ordenação", "abrirAba('completo')");
+    bt("🧤", "Goleiros", "Ranking dos goleiros", "abrirAba('goleiros')");
+  }
+  if (podeAba("cards")) bt("🃏", "Cards", DADOS?.config?.cards_publicos ? "Cards e craque da rodada" : "Só você vê por enquanto", "abrirAba('cards')");
+  // gestão (cada botão só aparece com a permissão)
+  for (const [k, icone, titulo, sub] of ADMIN_BOTOES) if (abasAdmin().some(a => a[0] === k)) bt(icone, titulo, sub, `abrirAba('admin','${k}')`, "adm");
+  if (EU) bt("👤", "Minha conta", "Foto e acesso", "abrirAba('conta')");
+  $("#inicio").innerHTML = `<div class="grade-ini">${b.join("")}</div>${EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
+    <button class="btn" onclick="abrirAba('entrar')">Entrar</button></div>`}`;
+}
+
+/* ---------------------------------------------------------------- minha conta */
+function renderConta() {
+  if (!EU) return abrirAba("entrar");
+  const foto = EU.foto ? `<div class="ft-img" style="background-image:url('${esc(EU.foto)}')"></div>` : `<div class="ft-img vazio">${esc(iniciais(EU.nome))}</div>`;
+  $("#conta-corpo").innerHTML = `<div class="card conta-card">${foto}<div><h3>${esc(EU.nome)}</h3><p class="note">${esc(EU.tipo)} · perfil ${esc(EU.perfil || "")}</p></div></div>
+    ${temPerm("foto_propria") ? `<div class="card"><h3>📸 Minha foto</h3><p class="note">A foto aparece no seu card. Dica: fundo liso, do peito para cima, de frente. Você ajusta o zoom e a posição vendo o card.</p>
+      <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
+      <button class="btn ok" onclick="ftMinha()">${EU.foto ? "Trocar foto" : "Enviar foto"}</button></div><div id="ft-editor"></div>` : ""}
+    <div class="card"><button class="btn sec" onclick="sair()">Sair do app</button></div>`;
+}
+async function ftMinha() {
+  let cd = {};
+  try { cd = await API("GET", "/api/cards"); } catch (e) {}
+  FT.cards = Object.fromEntries((cd.cards || []).map(x => [x.id, x]));
+  FT.jogadores = [{ id: EU.id, nome: EU.nome, tipo: EU.tipo, foto: EU.foto, pos_principal: null }];
+  FT.proprio = true;
+  ftEscolher(EU.id);
 }
 
 /* ---------------------------------------------------------------- entrar */
@@ -82,7 +152,7 @@ async function etapaLogin(promessa) {
   try {
     const r = await promessa;
     Object.assign(LOGIN, { etapa: r.etapa, nome: r.nome || LOGIN.nome, jogadores: r.jogadores || [], msg: "" });
-    if (r.etapa === "ok") { await carregarEu(); abrirAba(EU && EU.papel === "admin" ? "admin" : "classif"); return; }
+    if (r.etapa === "ok") { await carregarEu(); await iniciarEstatisticas(); abrirAba("inicio"); return; }
   } catch (e) { LOGIN.msg = e.message; LOGIN.msgTipo = "err"; }
   renderEntrar();
 }
@@ -106,12 +176,22 @@ const POSICOES = ["Goleiro", "Defesa", "Ala", "Meio defensivo", "Meio ofensivo",
 const dataHora = s => s ? new Date(s.replace(" ", "T") + (s.includes("T") ? "" : "Z")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const formatarCel = c => c ? c.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") : "";
 
+/* abas da administração e a permissão de cada uma */
+const ABAS_ADMIN = [["sorteio", "🎲 Sorteio", "sorteio"], ["lancar", "🗓️ Lançar jogo", "lancar_jogos"], ["votacoes", "🗳️ Votações", "votacoes"],
+  ["jogadores", "👥 Jogadores", "jogadores"], ["fotos", "📸 Fotos", "jogadores"], ["notas", "⭐ Notas", "jogadores"],
+  ["acessos", "🔑 Acessos", "acessos"], ["perfis", "🔐 Perfis", "acessos"], ["regras", "🔀 Regras do sorteio", "config"],
+  ["config", "⚙️ Configurações", "config"], ["log", "📜 Registro", "acessos"]];
+const ADMIN_BOTOES = [["sorteio", "🎲", "Sorteio", "Sortear e publicar os times"], ["lancar", "📝", "Lançar jogo", "Resultado e gols"],
+  ["votacoes", "🗳️", "Votações", "Rodadas, atributos e cards"], ["jogadores", "👥", "Jogadores", "Cadastro, fotos e notas"],
+  ["acessos", "🔐", "Acessos e perfis", "Aprovar e dar permissões"], ["config", "⚙️", "Configurações", "Regras e ajustes"]];
+const abasAdmin = () => ABAS_ADMIN.filter(a => temPerm(a[2]));
 async function renderAdmin(aba) {
+  const abas = abasAdmin();
   if (aba) ADM.aba = aba;
+  if (!abas.some(a => a[0] === ADM.aba)) ADM.aba = abas[0]?.[0];
   let pend = 0;
-  try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
-  const sub = [["sorteio", "🎲 Sorteio"], ["lancar", "🗓️ Lançar jogo"], ["acessos", "🔑 Acessos" + (pend ? `<span class="cnt">${pend}</span>` : "")], ["votacoes", "🗳️ Votações"], ["jogadores", "👥 Jogadores"], ["fotos", "📸 Fotos"], ["notas", "⭐ Notas"],
-    ["regras", "🔀 Regras do sorteio"], ["config", "⚙️ Configurações"], ["log", "📜 Registro"]];
+  if (temPerm("acessos")) try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
+  const sub = abas.map(([k, t]) => [k, t + (k === "acessos" && pend ? `<span class="cnt">${pend}</span>` : "")]);
   $("#admin").innerHTML = `<h2>Administração</h2>
     <div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>
     <div id="adm-corpo"><div class="note">Carregando…</div></div>`;
@@ -123,6 +203,7 @@ async function renderAdmin(aba) {
     if (ADM.aba === "votacoes") await admVotacoes(c);
     if (ADM.aba === "fotos") await admFotos(c);
     if (ADM.aba === "acessos") await admAcessos(c);
+    if (ADM.aba === "perfis") await admPerfis(c);
     if (ADM.aba === "jogadores") await admJogadores(c);
     if (ADM.aba === "regras") await admRegras(c);
     if (ADM.aba === "config") await admConfig(c);
@@ -131,27 +212,75 @@ async function renderAdmin(aba) {
 }
 
 async function admAcessos(c) {
-  const { acessos } = await API("GET", "/api/admin/acessos");
+  const [{ acessos }, { perfis }] = await Promise.all([API("GET", "/api/admin/acessos"), API("GET", "/api/admin/perfis")]);
+  const escolhiveis = perfis.filter(p => p.sistema !== "visitante" && (EU.admin || p.sistema !== "admin"));
+  const selPerfil = a => !a.status || a.status === "bloqueado" ? "" : `<select class="perfil-sel" onchange="admPerfilAcesso(${a.id}, this)" ${a.id === EU.id ? "disabled" : ""}>
+    ${escolhiveis.map(p => `<option value="${p.id}" ${p.id === a.perfil_id ? "selected" : ""}>${p.icone || ""} ${esc(p.nome)}</option>`).join("")}</select>`;
   const st = a => !a.status ? `<span class="pill">sem acesso</span>`
-    : `<span class="pill ${a.status}">${a.status}</span>${a.papel === "admin" ? ' <span class="pill admin">admin</span>' : ""}${a.status !== "bloqueado" && !a.tem_pin ? ' <span class="pill">PIN resetado</span>' : ""}`;
+    : `<span class="pill ${a.status}">${a.status}</span>${a.status !== "bloqueado" && !a.tem_pin ? ' <span class="pill">PIN resetado</span>' : ""}`;
   const bt = (id, acao, txt, cls = "sec") => `<button class="btn ${cls} peq" onclick="admAcesso(${id},'${acao}','${txt}')">${txt}</button>`;
   const acoes = a => !a.status ? "" : [
     a.status === "pendente" && bt(a.id, "aprovar", "Aprovar", "ok"),
     a.status === "aprovado" && a.tem_pin && bt(a.id, "resetar", "Resetar PIN"),
     a.status === "bloqueado" ? bt(a.id, "desbloquear", "Desbloquear") : bt(a.id, "bloquear", "Bloquear", "perigo"),
-    a.status === "aprovado" && (a.papel === "admin" ? bt(a.id, "tornar-jogador", "Tirar admin") : bt(a.id, "tornar-admin", "Tornar admin")),
   ].filter(Boolean).join(" ");
   const semCel = acessos.filter(a => !a.celular).length;
   c.innerHTML = `<div class="card">
     <p class="note">Jogadores entram com o celular cadastrado e um PIN de 4 números. Novos acessos ficam <b>pendentes</b> até você aprovar.
       ${semCel ? `<br>${semCel} jogadores ainda não têm celular cadastrado (aba Jogadores).` : ""}</p>
-    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Celular</th><th>Status</th><th>Último acesso</th><th></th></tr></thead><tbody>
+    <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Celular</th><th>Status</th><th>Perfil</th><th>Último acesso</th><th></th></tr></thead><tbody>
     ${acessos.map(a => `<tr><td><b class="${a.tipo === "Convidado" ? "conv" : ""}">${esc(a.nome)}</b></td><td>${formatarCel(a.celular) || '<span class="note">—</span>'}</td>
-      <td>${st(a)}</td><td>${dataHora(a.ultimo_acesso)}</td><td class="acoes">${acoes(a)}</td></tr>`).join("")}
+      <td>${st(a)}</td><td>${selPerfil(a)}</td><td>${dataHora(a.ultimo_acesso)}</td><td class="acoes">${acoes(a)}</td></tr>`).join("")}
     </tbody></table></div></div>`;
 }
+async function admPerfilAcesso(id, sel) {
+  try { await API("PUT", `/api/admin/acessos/${id}/perfil`, { perfil_id: +sel.value }); sel.classList.add("salvo"); setTimeout(() => sel.classList.remove("salvo"), 900); }
+  catch (e) { alert(e.message); renderAdmin("acessos"); }
+}
+
+/* ---------------------------------------------------------------- perfis de acesso */
+const PF = { editar: null };
+async function admPerfis(c) {
+  const d = await API("GET", "/api/admin/perfis");
+  PF.dados = d;
+  const p = PF.editar === "novo" ? { id: null, nome: "", icone: "🔑", permissoes: ["estatisticas", "cards", "foto_propria", "presenca_confirmar", "votar", "fin_propria"] }
+    : d.perfis.find(x => x.id === PF.editar);
+  const desc = x => x.sistema === "admin" ? "Pode tudo, inclusive perfis" : x.sistema === "visitante" ? "Quem abre o app sem entrar"
+    : `${x.permissoes.length} permissõ${x.permissoes.length === 1 ? "ão" : "es"}`;
+  const lista = `<div class="card"><h3>Perfis</h3>
+    <p class="note">Cada pessoa com acesso tem um perfil, escolhido na aba Acessos. Novos acessos entram como <b>Jogador</b>. O botão de cada área só aparece para quem tem a permissão e se o recurso estiver ligado.</p>
+    ${d.perfis.map(x => `<div class="pf-linha"><span class="pf-ic">${x.icone || "🔑"}</span><div><b>${esc(x.nome)}</b>${x.sistema ? "" : ' <span class="pill">criado por você</span>'}
+      <small>${desc(x)}${x.pessoas ? ` · ${x.pessoas} pessoa${x.pessoas > 1 ? "s" : ""}: ${esc(x.nomes || "")}` : ""}</small></div>
+      ${x.sistema === "admin" ? "" : `<button class="btn sec peq" onclick="PF.editar=${x.id};renderAdmin('perfis')">Editar</button>`}</div>`).join("")}
+    <button class="btn ok" style="margin-top:10px" onclick="PF.editar='novo';renderAdmin('perfis')">➕ Criar perfil</button></div>`;
+  let form = "";
+  if (p) {
+    const vis = p.sistema === "visitante";
+    const grupos = [...new Set(d.permissoes.map(x => x[2]))];
+    form = `<div class="card" id="pf-form"><h3>${p.id ? "Editar " + esc(p.nome) : "Novo perfil"}</h3>
+      <div class="form-grid"><label class="campo"><span>Nome</span><input id="pf-nome" value="${esc(p.nome)}" ${p.sistema ? "" : ""}></label>
+        <label class="campo"><span>Ícone (emoji)</span><input id="pf-ic" value="${esc(p.icone || "")}" maxlength="4"></label></div>
+      ${vis ? `<p class="note">Para quem não entrou no app, só estas duas opções fazem sentido.</p>` : ""}
+      ${grupos.map(g => { const ks = d.permissoes.filter(x => x[2] === g && (!vis || d.visitante.includes(x[0])));
+        return ks.length ? `<div class="pf-grupo">${g}</div>${ks.map(([k, t]) => `<label class="pf-ck"><input type="checkbox" value="${k}" ${p.permissoes.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}` : ""; }).join("")}
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ok" onclick="admSalvarPerfil(${p.id || "null"})">Salvar perfil</button>
+        <button class="btn sec" onclick="PF.editar=null;renderAdmin('perfis')">Cancelar</button>
+        ${p.id && !p.sistema ? `<button class="btn perigo" onclick="admExcluirPerfil(${p.id})">Excluir perfil</button>` : ""}</div><div id="pf-msg"></div></div>`;
+  }
+  c.innerHTML = form + lista;
+  if (p) $("#pf-form").scrollIntoView({ block: "start" });
+}
+async function admSalvarPerfil(id) {
+  const b = { nome: $("#pf-nome").value, icone: $("#pf-ic").value, permissoes: [...document.querySelectorAll("#pf-form input[type=checkbox]:checked")].map(i => i.value) };
+  try { await API(id ? "PUT" : "POST", "/api/admin/perfis" + (id ? "/" + id : ""), b); PF.editar = null; await renderAdmin("perfis"); await carregarEu(); }
+  catch (e) { $("#pf-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function admExcluirPerfil(id) {
+  if (!confirm("Excluir este perfil? Quem estiver nele passa para Jogador.")) return;
+  try { await API("DELETE", "/api/admin/perfis/" + id); PF.editar = null; renderAdmin("perfis"); } catch (e) { alert(e.message); }
+}
 async function admAcesso(id, acao, txt) {
-  if (["bloquear", "resetar", "tornar-admin"].includes(acao) && !confirm(`${txt}?`)) return;
+  if (["bloquear", "resetar"].includes(acao) && !confirm(`${txt}?`)) return;
   try { await API("POST", `/api/admin/acessos/${id}/${acao}`); } catch (e) { alert(e.message); }
   renderAdmin("acessos");
 }
@@ -324,6 +453,7 @@ function admAvisoCiclo(ate) {
 /* ---------------------------------------------------------------- fotos (admin) */
 const FT = { img: null, id: null, zoom: 1, x: 0, y: 0, cards: {}, verso: false };
 async function admFotos(c) {
+  FT.proprio = false;
   const [{ jogadores }, cd] = await Promise.all([API("GET", "/api/admin/jogadores"), API("GET", "/api/cards").catch(() => ({}))]);
   FT.cards = Object.fromEntries((cd.cards || []).map(x => [x.id, x]));
   const ativos = jogadores.filter(j => j.ativo);
@@ -399,11 +529,14 @@ function ftArrastar() {
 }
 async function ftSalvar() {
   const dados = $("#ft-canvas").toDataURL("image/jpeg", 0.82);
-  try { await API("PUT", `/api/admin/fotos/${FT.id}`, { dados }); CARDS.dados = null; await renderAdmin("fotos"); }
-  catch (e) { $("#ft-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  try {
+    if (FT.proprio) { const r = await API("PUT", "/api/minha/foto", { dados }); EU.foto = r.foto; CARDS.dados = null; renderConta(); return; }
+    await API("PUT", `/api/admin/fotos/${FT.id}`, { dados }); CARDS.dados = null; await renderAdmin("fotos");
+  } catch (e) { $("#ft-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 async function ftExcluir() {
   if (!confirm("Remover a foto?")) return;
+  if (FT.proprio) { await API("DELETE", "/api/minha/foto"); EU.foto = null; CARDS.dados = null; return renderConta(); }
   await API("DELETE", `/api/admin/fotos/${FT.id}`); CARDS.dados = null; renderAdmin("fotos");
 }
 
@@ -412,7 +545,6 @@ function renderTimesDoDia() {
   if (!DADOS) return;
   const esc_ = DADOS.jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const alvo = $("#times-dia");
-  if (esc_ && !location.hash && !renderTimesDoDia.jaAbriu) { renderTimesDoDia.jaAbriu = true; abrirAba("hoje"); }
   if (!esc_) { alvo.innerHTML = `<div class="card"><p class="note">Os times do próximo jogo aparecem aqui assim que forem sorteados.</p></div>`; return; }
   const nome = Object.fromEntries(DADOS.jogadores.map(j => [j.id, j]));
   const ps = DADOS.participacoes.filter(p => p.jogo_id === esc_.id);
@@ -558,14 +690,13 @@ async function admLog(c) {
   const nomes = { pin_criado: "criou o PIN", entrou: "entrou", pin_errado: "errou o PIN", aprovar: "foi aprovado", bloquear: "foi bloqueado",
     desbloquear: "foi desbloqueado", resetar: "teve o PIN resetado", "tornar-admin": "virou administrador", "tornar-jogador": "deixou de ser administrador" };
   c.innerHTML = `<div class="card"><div class="tbl"><table class="lista-adm"><thead><tr><th>Quando</th><th>Jogador</th><th>Evento</th></tr></thead><tbody>
-    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td>${nomes[l.evento] || esc(l.evento)}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
+    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td>${nomes[l.evento] || (l.evento.startsWith("perfil:") ? "mudou de perfil" : esc(l.evento))}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
     </tbody></table></div></div>`;
 }
 
 /* ---------------------------------------------------------------- início */
 (async () => {
   await carregarEu();
-  const inicial = location.hash.slice(1) || "classif";
-  abrirAba(inicial);
-  iniciarEstatisticas();
+  await iniciarEstatisticas();
+  abrirAba(location.hash.slice(1) || "inicio");
 })();

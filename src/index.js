@@ -14,6 +14,31 @@ const MINUTOS_TRAVA = 15;
 const POSICOES = ["Goleiro", "Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
 const COOKIE = "mvmf_sessao";
 
+/* Permissões que um perfil pode ter: [chave, descrição, grupo]. O administrador tem todas. */
+export const PERMISSOES = [
+  ["estatisticas", "Ver estatísticas (classificação, ranking, destaques, jogos, times do dia)", "Geral"],
+  ["cards", "Ver os cards quando estiverem liberados", "Geral"],
+  ["foto_propria", "Enviar a própria foto", "Geral"],
+  ["presenca_confirmar", "Confirmar a própria presença", "Jogo da semana"],
+  ["presenca_gerenciar", "Gerenciar a lista de presença", "Jogo da semana"],
+  ["sorteio", "Fazer o sorteio e publicar os times", "Jogo da semana"],
+  ["placar_vivo", "Placar ao vivo", "Jogo da semana"],
+  ["lancar_jogos", "Lançar e editar jogos", "Jogo da semana"],
+  ["votar", "Votar nas rodadas e nos atributos (fixos que jogaram)", "Votação e cards"],
+  ["votacoes", "Abrir e encerrar votações e avaliações", "Votação e cards"],
+  ["cards_todos", "Ver todos os cards, mesmo antes de liberar", "Votação e cards"],
+  ["fin_propria", "Ver a própria situação financeira", "Financeiro"],
+  ["fin_caixa", "Ver a situação do caixa", "Financeiro"],
+  ["fin_todos", "Ver a situação de todos e os atrasados", "Financeiro"],
+  ["fin_lancar", "Lançar pagamentos e despesas", "Financeiro"],
+  ["jogadores", "Cadastro de jogadores, fotos e notas", "Administração"],
+  ["config", "Regras do sorteio e configurações", "Administração"],
+  ["acessos", "Acessos, perfis e registro", "Administração"],
+];
+const CHAVES_PERM = new Set(PERMISSOES.map(p => p[0]));
+const PERM_VISITANTE = new Set(["estatisticas", "cards"]);
+const lerPerms = txt => { try { return JSON.parse(txt || "[]").filter(k => CHAVES_PERM.has(k)); } catch { return []; } };
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -69,11 +94,27 @@ async function usuarioDaSessao(req, env) {
   const token = lerCookie(req, COOKIE);
   if (!token) return null;
   const u = await env.DB.prepare(
-    `SELECT j.id, j.nome, j.tipo, a.papel, a.status FROM sessoes s
-       JOIN jogadores j ON j.id = s.jogador_id JOIN acessos a ON a.jogador_id = j.id
+    `SELECT j.id, j.nome, j.tipo, j.foto, a.papel, a.status, p.id AS perfil_id, p.nome AS perfil, p.sistema, p.permissoes
+       FROM sessoes s JOIN jogadores j ON j.id = s.jogador_id JOIN acessos a ON a.jogador_id = j.id
+       LEFT JOIN perfis p ON p.id = COALESCE(a.perfil_id, (SELECT id FROM perfis WHERE sistema = 'jogador'))
       WHERE s.token_hash = ? AND s.expira_em > ?`
   ).bind(await sha256(token), agora()).first();
-  return u && u.status === "aprovado" ? u : null;
+  if (!u || u.status !== "aprovado") return null;
+  u.admin = u.papel === "admin" || u.sistema === "admin";
+  u.perms = new Set(u.admin ? CHAVES_PERM : lerPerms(u.permissoes));
+  return u;
+}
+/* permissões de quem não entrou no app (perfil Visitante) */
+async function permsVisitante(env) {
+  const v = await env.DB.prepare("SELECT permissoes FROM perfis WHERE sistema = 'visitante'").first();
+  return new Set(lerPerms(v?.permissoes).filter(k => PERM_VISITANTE.has(k)));
+}
+const pode = (u, ...ps) => !!u && (u.admin || ps.some(p => u.perms.has(p)));
+async function exigir(req, env, ...ps) {
+  const u = await usuarioDaSessao(req, env);
+  if (!u) falha(401, "Entre no app para continuar.");
+  if (!pode(u, ...ps)) falha(403, "Seu perfil não tem acesso a isso.");
+  return u;
 }
 async function criarSessao(env, jogadorId) {
   const token = aleatorio();
@@ -85,28 +126,39 @@ async function criarSessao(env, jogadorId) {
   ]);
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${DIAS_SESSAO * 86400}`;
 }
-async function exigirAdmin(req, env) {
-  const u = await usuarioDaSessao(req, env);
-  if (!u) falha(401, "Entre no app para continuar.");
-  if (u.papel !== "admin") falha(403, "Somente o administrador pode fazer isso.");
-  return u;
-}
+/* permissão exigida por cada recurso de /api/admin (GET pode aceitar mais de uma) */
+const PERM_ADMIN = {
+  acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
+  jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"],
+  config: ["config"], regras: ["config"],
+  votacoes: ["votacoes"], ciclos: ["votacoes"],
+};
+const PERM_ADMIN_LEITURA = {
+  jogadores: ["jogadores", "sorteio", "lancar_jogos", "votacoes", "config", "acessos", "presenca_gerenciar", "fin_todos", "fin_lancar"],
+  config: ["config", "votacoes", "sorteio"], regras: ["config", "sorteio"], jogos: ["lancar_jogos", "sorteio", "placar_vivo"],
+};
 
 /* ------------------------------------------------------------------ roteador */
 async function rotear(req, env, url) {
   const m = req.method, p = url.pathname;
   const seg = p.split("/").filter(Boolean); // ["api", ...]
 
-  if (m === "GET" && p === "/api/publico/dados") return dadosPublicos(env);
+  if (m === "GET" && p === "/api/publico/dados") return dadosPublicos(req, env);
   if (m === "GET" && p === "/api/eu") {
     const u = await usuarioDaSessao(req, env);
-    return json(u ? { id: u.id, nome: u.nome, tipo: u.tipo, papel: u.papel } : { id: null });
+    return json(u ? { id: u.id, nome: u.nome, tipo: u.tipo, foto: u.foto, admin: u.admin, papel: u.admin ? "admin" : "jogador", perfil: u.perfil, perms: [...u.perms] }
+      : { id: null, perms: [...await permsVisitante(env)] });
+  }
+  if (seg[1] === "minha" && seg[2] === "foto") {
+    const u = await exigir(req, env, "foto_propria");
+    if (m === "PUT") return adminSalvarFoto(env, u.id, await corpo(req));
+    if (m === "DELETE") return adminExcluirFoto(env, u.id);
   }
   if (m === "GET" && seg[1] === "foto" && seg[2]) return lerFoto(env, +seg[2]);
   if (m === "GET" && p === "/api/cards") return cards(req, env);
   if (seg[1] === "votacao") {
-    const u = await usuarioDaSessao(req, env);
-    if (!u) falha(401, "Entre no app para votar.");
+    const u = await exigir(req, env, "votar");
     if (m === "GET" && !seg[2]) return minhaVotacao(env, u);
     if (m === "PUT" && seg[2] === "jogo" && seg[3]) return votarJogo(env, u, +seg[3], await corpo(req));
     if (m === "PUT" && seg[2] === "atributos" && seg[3]) return votarAtributos(env, u, +seg[3], await corpo(req));
@@ -120,11 +172,27 @@ async function rotear(req, env, url) {
     if (acao === "sair") return authSair(req, env);
   }
   if (seg[1] === "admin") {
-    const adm = await exigirAdmin(req, env);
     const rec = seg[2], id = seg[3], acao = seg[4];
+    let perms = (m === "GET" && PERM_ADMIN_LEITURA[rec]) || PERM_ADMIN[rec] || ["acessos"];
+    if (rec === "jogos" && m === "PUT") perms = ["lancar_jogos", "sorteio", "placar_vivo"];   // o sorteio publica a escalação
+    if (rec === "config" && m === "PUT") perms = ["config", "votacoes"];                     // votações liga/desliga os cards
+    const adm = await exigir(req, env, ...perms);
+    if (rec === "jogos" && m === "PUT" && !pode(adm, "lancar_jogos")) {
+      const b = await req.clone().json().catch(() => ({}));
+      if (b.status !== "escalado" && !pode(adm, "placar_vivo")) falha(403, "Seu perfil só pode publicar a escalação.");
+    }
+    if (rec === "config" && m === "PUT" && !pode(adm, "config")) {
+      const b = await req.clone().json().catch(() => ({}));
+      if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
+    }
+    if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
+    if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, null, await corpo(req));
+    if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, +id, await corpo(req));
+    if (rec === "perfis" && m === "DELETE" && id) return adminExcluirPerfil(env, +id);
+    if (rec === "acessos" && m === "PUT" && id && acao === "perfil") return adminPerfilDoAcesso(env, adm, +id, await corpo(req));
     if (rec === "acessos" && m === "GET" && !id) return adminListarAcessos(env);
     if (rec === "acessos" && m === "POST" && id && acao) return adminAcaoAcesso(env, adm, +id, acao);
-    if (rec === "jogadores" && m === "GET" && !id) return adminListarJogadores(env);
+    if (rec === "jogadores" && m === "GET" && !id) return adminListarJogadores(env, pode(adm, "jogadores", "acessos"));
     if (rec === "jogadores" && m === "POST" && !id) return adminSalvarJogador(env, null, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id && acao === "card") return adminMarcarCard(env, +id, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id && acao === "pe") return adminMarcarPe(env, +id, await corpo(req));
@@ -153,12 +221,14 @@ async function rotear(req, env, url) {
 }
 
 /* ------------------------------------------------------------------ dados públicos */
-async function dadosPublicos(env) {
+async function dadosPublicos(req, env) {
+  const u = await usuarioDaSessao(req, env);
+  if (u ? !pode(u, "estatisticas") : !(await permsVisitante(env)).has("estatisticas")) falha(u ? 403 : 401, "Entre no app para ver as estatísticas.");
   const [jog, jogos, part, cfg, votos] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
-    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min')"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos')"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
   ]);
   const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
@@ -166,7 +236,7 @@ async function dadosPublicos(env) {
     .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media }));
   return json({
     jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques,
-    config: { min_presenca: config.min_presenca ?? 0.3 },
+    config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0 },
   });
 }
 
@@ -220,10 +290,12 @@ async function authCriarPin(req, env) {
   const sal = aleatorio(16);
   const status = admin ? "aprovado" : "pendente";
   await env.DB.prepare(
-    `INSERT INTO acessos (jogador_id, pin_hash, pin_sal, status, papel, solicitado_em, aprovado_em)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    `INSERT INTO acessos (jogador_id, pin_hash, pin_sal, status, papel, solicitado_em, aprovado_em, perfil_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT id FROM perfis WHERE sistema = ?5))
      ON CONFLICT(jogador_id) DO UPDATE SET pin_hash = ?2, pin_sal = ?3, status = ?4,
        papel = CASE WHEN ?5 = 'admin' THEN 'admin' ELSE acessos.papel END,
+       perfil_id = CASE WHEN ?5 = 'admin' THEN (SELECT id FROM perfis WHERE sistema = 'admin')
+                        ELSE COALESCE(acessos.perfil_id, (SELECT id FROM perfis WHERE sistema = 'jogador')) END,
        solicitado_em = ?6, aprovado_em = COALESCE(?7, acessos.aprovado_em), tentativas = 0, travado_ate = NULL`
   ).bind(j.id, await hashPin(pin, sal, env), sal, status, admin ? "admin" : "jogador", agora(), admin ? agora() : null).run();
   await logar(env, j.id, "pin_criado");
@@ -261,7 +333,7 @@ async function authSair(req, env) {
 /* ------------------------------------------------------------------ admin: acessos */
 async function adminListarAcessos(env) {
   const r = await env.DB.prepare(
-    `SELECT j.id, j.nome, j.tipo, j.celular, a.status, a.papel, a.solicitado_em, a.aprovado_em, a.ultimo_acesso,
+    `SELECT j.id, j.nome, j.tipo, j.celular, a.status, a.papel, a.perfil_id, a.solicitado_em, a.aprovado_em, a.ultimo_acesso,
             CASE WHEN a.pin_hash IS NULL THEN 0 ELSE 1 END AS tem_pin
        FROM jogadores j LEFT JOIN acessos a ON a.jogador_id = j.id
       WHERE j.ativo = 1 ORDER BY CASE a.status WHEN 'pendente' THEN 0 ELSE 1 END, j.nome`
@@ -275,8 +347,8 @@ async function adminAcaoAcesso(env, adm, id, acao) {
     bloquear: "UPDATE acessos SET status = 'bloqueado' WHERE jogador_id = ?1",
     desbloquear: "UPDATE acessos SET status = 'aprovado', tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
     resetar: "UPDATE acessos SET pin_hash = NULL, pin_sal = NULL, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
-    "tornar-admin": "UPDATE acessos SET papel = 'admin' WHERE jogador_id = ?1",
-    "tornar-jogador": "UPDATE acessos SET papel = 'jogador' WHERE jogador_id = ?1",
+    "tornar-admin": "UPDATE acessos SET papel = 'admin', perfil_id = (SELECT id FROM perfis WHERE sistema = 'admin') WHERE jogador_id = ?1",
+    "tornar-jogador": "UPDATE acessos SET papel = 'jogador', perfil_id = (SELECT id FROM perfis WHERE sistema = 'jogador') WHERE jogador_id = ?1",
   }[acao];
   if (!sql) falha(404, "Ação desconhecida.");
   if (id === adm.id && ["bloquear", "tornar-jogador"].includes(acao)) falha(400, "Você não pode fazer isso com o seu próprio acesso.");
@@ -284,6 +356,51 @@ async function adminAcaoAcesso(env, adm, id, acao) {
   if (["bloquear", "resetar"].includes(acao)) stmts.push(env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id));
   await env.DB.batch(stmts);
   await logar(env, id, acao);
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ admin: perfis de acesso */
+async function adminListarPerfis(env) {
+  const r = await env.DB.prepare(
+    `SELECT p.id, p.nome, p.icone, p.sistema, p.permissoes, p.ordem,
+            (SELECT COUNT(*) FROM acessos a WHERE a.perfil_id = p.id AND a.status = 'aprovado') AS pessoas,
+            (SELECT group_concat(j.nome, ', ') FROM acessos a JOIN jogadores j ON j.id = a.jogador_id WHERE a.perfil_id = p.id AND a.status = 'aprovado') AS nomes
+       FROM perfis p ORDER BY p.ordem, p.nome`
+  ).all();
+  return json({ permissoes: PERMISSOES, visitante: [...PERM_VISITANTE],
+    perfis: r.results.map(p => ({ ...p, permissoes: p.sistema === "admin" ? [...CHAVES_PERM] : lerPerms(p.permissoes) })) });
+}
+async function adminSalvarPerfil(env, id, b) {
+  const nome = String(b.nome ?? "").trim().slice(0, 40);
+  if (!nome) falha(400, "Dê um nome ao perfil.");
+  const atual = id ? await env.DB.prepare("SELECT sistema FROM perfis WHERE id = ?").bind(id).first() : null;
+  if (id && !atual) falha(404, "Perfil não encontrado.");
+  if (atual?.sistema === "admin") falha(400, "O perfil Administrador sempre pode tudo.");
+  let perms = (Array.isArray(b.permissoes) ? b.permissoes : []).filter(k => CHAVES_PERM.has(k));
+  if (atual?.sistema === "visitante") perms = perms.filter(k => PERM_VISITANTE.has(k));
+  const icone = String(b.icone ?? "").trim().slice(0, 4) || "🔑";
+  if (id) await env.DB.prepare("UPDATE perfis SET nome = ?, icone = ?, permissoes = ? WHERE id = ?").bind(nome, icone, JSON.stringify(perms), id).run();
+  else await env.DB.prepare("INSERT INTO perfis (nome, icone, permissoes, ordem) VALUES (?, ?, ?, 50)").bind(nome, icone, JSON.stringify(perms)).run();
+  return json({ ok: true });
+}
+async function adminExcluirPerfil(env, id) {
+  const p = await env.DB.prepare("SELECT sistema FROM perfis WHERE id = ?").bind(id).first();
+  if (!p) falha(404, "Perfil não encontrado.");
+  if (p.sistema) falha(400, "Os perfis do app não podem ser excluídos; edite as permissões.");
+  await env.DB.batch([
+    env.DB.prepare("UPDATE acessos SET perfil_id = (SELECT id FROM perfis WHERE sistema = 'jogador') WHERE perfil_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM perfis WHERE id = ?").bind(id),
+  ]);
+  return json({ ok: true });
+}
+async function adminPerfilDoAcesso(env, adm, id, b) {
+  const p = await env.DB.prepare("SELECT id, sistema FROM perfis WHERE id = ?").bind(+b.perfil_id).first();
+  if (!p || p.sistema === "visitante") falha(400, "Perfil inválido.");
+  if (id === adm.id && p.sistema !== "admin" && adm.admin) falha(400, "Você não pode tirar o seu próprio perfil de administrador.");
+  if (p.sistema === "admin" && !adm.admin) falha(403, "Só um administrador pode dar o perfil de administrador.");
+  const r = await env.DB.prepare("UPDATE acessos SET perfil_id = ?, papel = ? WHERE jogador_id = ?").bind(p.id, p.sistema === "admin" ? "admin" : "jogador", id).run();
+  if (!r.meta.changes) falha(404, "Esse jogador ainda não tem acesso ao app.");
+  await logar(env, id, "perfil:" + p.id);
   return json({ ok: true });
 }
 
@@ -295,12 +412,13 @@ async function adminLog(env) {
 }
 
 /* ------------------------------------------------------------------ admin: jogadores */
-async function adminListarJogadores(env) {
+async function adminListarJogadores(env, comCelular = true) {
   const r = await env.DB.prepare(
-    `SELECT j.*, a.status AS acesso, (SELECT COUNT(*) FROM participacoes p WHERE p.jogador_id = j.id) AS jogos
+    `SELECT j.*, a.status AS acesso, a.perfil_id, (SELECT COUNT(*) FROM participacoes p WHERE p.jogador_id = j.id) AS jogos
        FROM jogadores j LEFT JOIN acessos a ON a.jogador_id = j.id ORDER BY j.nome`
   ).all();
-  return json({ jogadores: r.results });
+  // celular só para quem cuida do cadastro ou dos acessos
+  return json({ jogadores: comCelular ? r.results : r.results.map(({ celular, ...j }) => ({ ...j, tem_celular: !!celular })) });
 }
 
 async function adminSalvarJogador(env, id, b) {
@@ -536,9 +654,10 @@ async function notasAtuais(env) {
 
 async function cards(req, env) {
   const u = await usuarioDaSessao(req, env);
-  const adm = u && u.papel === "admin";
+  const adm = pode(u, "cards_todos");
+  const podeVer = u ? pode(u, "cards") : (await permsVisitante(env)).has("cards");
   const n = await notasAtuais(env);
-  if (!n.config.cards_publicos && !adm) return json({ publico: false });
+  if (!adm && !(n.config.cards_publicos && podeVer)) return json({ publico: false });
   const cad = new Map(n.cadastro.map(j => [j.id, j]));
   const temCard = j => j.ativo && (j.tipo === "Fixo" || j.card_convidado);
   const lista = n.jogadores.filter(x => temCard(cad.get(x.id))).map(x => {

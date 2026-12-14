@@ -4,16 +4,14 @@ const ROTULO_NOTA = { 1: "Fraco", 2: "Abaixo", 3: "Normal", 4: "Bom", 5: "Craque
 const fmtDataHora = iso => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 async function atualizarSelo() {
-  const b = $("#tab-votar");
-  if (!EU) { b.hidden = true; return; }
-  b.hidden = EU.tipo !== "Fixo";
-  if (b.hidden) return;
+  VT.pend = 0;
+  if (!EU || !podeAba("votar")) return;
   try {
     VT.dados = await API("GET", "/api/votacao");
-    const pend = VT.dados.jogos.filter(j => !j.jogadores.some(p => p.minha != null)).length
+    VT.pend = VT.dados.jogos.filter(j => !j.enviado).length
       + (VT.dados.ciclo && VT.dados.ciclo.jogadores.some(j => !j.minhas) ? 1 : 0);
-    b.innerHTML = `🗳️ Votar${pend ? ` <span class="selo">${pend}</span>` : ""}`;
   } catch (e) {}
+  if (document.body.classList.contains("em-inicio")) renderInicio();
 }
 
 async function renderVotar(msg = "") {

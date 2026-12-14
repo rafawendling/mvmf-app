@@ -23,11 +23,12 @@
     </div>
     <div id="conta" class="conta"></div>
   </div>
+  <div class="wrap"><div id="hero-info" class="hero-info"></div></div>
 </header>
 
 <div class="wrap"><div class="kpis" id="kpis"></div></div>
 
-<nav class="tabs"><div class="wrap" id="tabs">
+<nav class="tabs" hidden><div class="wrap" id="tabs">
   <button data-t="hoje">⚽ Times do dia</button>
   <button data-t="cards">🃏 Cards</button>
   <button data-t="votar" id="tab-votar" hidden>🗳️ Votar</button>
@@ -40,6 +41,8 @@
 </div></nav>
 
 <main class="wrap">
+  <div id="voltar" class="voltar"><button onclick="abrirAba('inicio')">‹ Início</button></div>
+  <section class="tab" id="t-inicio"><div id="inicio" class="inicio"></div></section>
   <div id="loading">Carregando…</div>
   <div id="err" class="warn"></div>
   <div id="avisos"></div>
@@ -91,6 +94,7 @@
   <section class="tab" id="t-hoje"><h2>Times do dia</h2><div id="times-dia"></div></section>
   <section class="tab" id="t-cards"><h2>Cards</h2><div id="cards"></div></section>
   <section class="tab" id="t-votar"><h2>Votar</h2><div id="votar"></div></section>
+  <section class="tab" id="t-conta"><h2>Minha conta</h2><div id="conta-corpo"></div></section>
   <section class="tab" id="t-entrar"><div id="entrar" class="card entrar"></div></section>
   <section class="tab" id="t-admin"><div id="admin"></div></section>
 </main>

@@ -270,6 +270,7 @@ function ligarEventos(){
 /* ---------- Inicialização (chamada pelo app.js) ---------- */
 let eventosLigados = false;
 async function iniciarEstatisticas(){
+  if (typeof temPerm === "function" && !temPerm("estatisticas")) { DADOS = null; return; }
   $("#loading").style.display = "block";
   try {
     await carregar();

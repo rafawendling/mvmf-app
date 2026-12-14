@@ -37,5 +37,9 @@
   O card do craque não mostra nota geral nem atributos (e não vira): nota da rodada no canto e quadros do jogo (gols ou sofridos, placar, votos).
 - Avaliação de atributos pode ser reaberta (mantém as notas). Ao encerrar, as notas são copiadas para `atributos_encerrados`;
   enquanto reaberta, os cards usam essa cópia.
+- Perfis de acesso (tabela `perfis`, `acessos.perfil_id`): permissões em `PERMISSOES` (index.js); perfil `admin` pode tudo,
+  `visitante` vale sem login (só `estatisticas`/`cards`). Rotas /api/admin checam a permissão em `PERM_ADMIN`/`PERM_ADMIN_LEITURA`.
+  No front, `temPerm()` decide os botões da tela inicial (`renderInicio`) e as abas da administração (`ABAS_ADMIN`):
+  botão sem permissão ou de recurso desligado não aparece. Cada um envia a própria foto em Minha conta (`/api/minha/foto`).
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

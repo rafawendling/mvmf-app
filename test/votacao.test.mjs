@@ -135,6 +135,8 @@ test("votação depois do jogo, atributos, cards e fotos", async () => {
   assert.equal(r.status, 400, "encerrada");
   await chamar("PUT", "/api/admin/config", { cards_publicos: 1 }, ckAdm);
   r = await chamar("GET", "/api/cards", null, "");
+  assert.equal(r.corpo.publico, false, "visitante sem a permissão de cards");
+  r = await chamar("GET", "/api/cards", null, jair.ck);
   assert.equal(r.corpo.publico, true);
   cMarcos = r.corpo.cards.find(c => c.nome === "Marcos");
   assert.equal(cMarcos.rodadas.at(-1).media, 4.5, "4 do Jair (primeiro envio vale) e 5 do Diego");
@@ -229,4 +231,42 @@ test("pesos configuráveis: números do ano e atributos por posição", () => {
   const atr = [5, 5, 5].flatMap(n => [{ avaliado_id: 1, atributo: "FIN", nota: 5 }, { avaliado_id: 1, atributo: "DEF", nota: 1 }]);
   const so = cfg => calcularNotas({ jogadores: [{ id: 1, pos_principal: "Atacante" }], jogos: [], participacoes: [], votos: [], atributos: atr, config: cfg }).jogadores[0].overall;
   assert.ok(so({ pp_ata_DEF: 10, pp_ata_FIN: 0 }) < so({}), "DEF pesando mais derruba a nota");
+});
+
+test("perfis de acesso: permissões por perfil e perfil visitante", async () => {
+  const { chamar } = ambiente();
+  const ckAdm = await entrarAdmin(chamar);
+  const jair = await entrarJogador(chamar, ckAdm, "Jair", "51988887777");
+  let r = await chamar("GET", "/api/eu", null, jair.ck);
+  assert.equal(r.corpo.perfil, "Jogador");
+  assert.ok(r.corpo.perms.includes("votar") && !r.corpo.perms.includes("sorteio"));
+  assert.equal((await chamar("GET", "/api/admin/sorteio", null, jair.ck)).status, 403);
+  // vira organizador: pode sortear, mas não mexe em configurações
+  const { perfis } = (await chamar("GET", "/api/admin/perfis", null, ckAdm)).corpo;
+  const org = perfis.find(p => p.sistema === "organizador");
+  assert.equal((await chamar("PUT", `/api/admin/acessos/${jair.id}/perfil`, { perfil_id: org.id }, ckAdm)).status, 200);
+  assert.equal((await chamar("GET", "/api/admin/sorteio", null, jair.ck)).status, 200);
+  assert.equal((await chamar("PUT", "/api/admin/config", { qtd_potes: 3 }, jair.ck)).status, 403);
+  r = await chamar("GET", "/api/admin/jogadores", null, jair.ck);
+  assert.equal(r.status, 200);
+  assert.ok(r.corpo.jogadores.every(j => !("celular" in j)), "sem celular para quem não cuida do cadastro");
+  // organizador só publica escalação se não puder lançar
+  const visit = perfis.find(p => p.sistema === "visitante");
+  // perfil criado: só placar
+  assert.equal((await chamar("POST", "/api/admin/perfis", { nome: "Mesário", permissoes: ["placar_vivo", "estatisticas", "x"] }, ckAdm)).status, 200);
+  const mes = (await chamar("GET", "/api/admin/perfis", null, ckAdm)).corpo.perfis.find(p => p.nome === "Mesário");
+  assert.deepEqual(mes.permissoes, ["placar_vivo", "estatisticas"]);
+  // visitante sem estatísticas: dados públicos pedem login
+  assert.equal((await chamar("GET", "/api/publico/dados")).status, 200);
+  await chamar("PUT", `/api/admin/perfis/${visit.id}`, { nome: "Visitante", permissoes: ["sorteio"] }, ckAdm);
+  assert.equal((await chamar("GET", "/api/publico/dados")).status, 401);
+  assert.deepEqual((await chamar("GET", "/api/eu")).corpo.perms, []);
+  // admin não perde o próprio perfil; perfil do app não pode ser excluído
+  const adm = (await chamar("GET", "/api/eu", null, ckAdm)).corpo;
+  assert.equal((await chamar("PUT", `/api/admin/acessos/${adm.id}/perfil`, { perfil_id: org.id }, ckAdm)).status, 400);
+  assert.equal((await chamar("DELETE", `/api/admin/perfis/${org.id}`, null, ckAdm)).status, 400);
+  assert.equal((await chamar("DELETE", `/api/admin/perfis/${mes.id}`, null, ckAdm)).status, 200);
+  // foto própria
+  const foto = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  assert.equal((await chamar("PUT", "/api/minha/foto", { dados: foto }, jair.ck)).status, 200);
 });
