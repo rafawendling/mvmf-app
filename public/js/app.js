@@ -16,9 +16,9 @@ let EU = null;                    // quem entrou (null = visitante)
 let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
 const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
 const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
-const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "fin", "conta", "entrar", "admin"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "placar", "fin", "conta", "entrar", "admin"];
 const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
-  hoje: "Times do dia", cards: "Cards", votar: "Votar", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
+  hoje: "Times do dia", cards: "Cards", votar: "Votar", placar: "Placar ao vivo", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
 /* ---------------------------------------------------------------- navegação */
 function podeAba(t) {
@@ -28,6 +28,7 @@ function podeAba(t) {
   if (t === "conta") return !!EU;
   if (t === "presenca") return presencaLigada();
   if (t === "fin") return finLigado();
+  if (t === "placar") return !!botaoPlacar();
   if (t === "admin") return !!EU && abasAdmin().length > 0;
   return true;
 }
@@ -47,6 +48,7 @@ function abrirAba(t, sub) {
   if (t === "conta") renderConta();
   if (t === "presenca") renderPresencaApp();
   if (t === "fin") renderFin();
+  if (t === "placar") renderPlacar(); else if (typeof pararPlacar === "function") pararPlacar();
 }
 
 /* ---------------------------------------------------------------- conta */
@@ -84,6 +86,8 @@ function renderInicio() {
   const b = [];
   const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => b.push(`<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
     <span class="i">${icone}</span><span class="tx"><b>${titulo}</b><span class="s">${sub}</span></span></button>`);
+  const bp = botaoPlacar();
+  if (bp && DADOS?.ao_vivo) bt(bp.t.slice(0, 2), bp.t.slice(3), bp.s, "abrirAba('placar')", bp.cls);
   if (presencaLigada()) { const r = resumoPresenca(); bt("✋", "Presença", r.txt, "abrirAba('presenca')", "largo " + r.cls); }
   if (podeAba("votar") && (pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : "Notas da rodada e atributos", "abrirAba('votar')", "dk largo", pend);
   if (temPerm("estatisticas")) bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : "");
@@ -95,6 +99,7 @@ function renderInicio() {
     bt("📋", "Ranking completo", "Filtros e ordenação", "abrirAba('completo')");
     bt("🧤", "Goleiros", "Ranking dos goleiros", "abrirAba('goleiros')");
   }
+  if (bp && !DADOS?.ao_vivo) bt(bp.t.slice(0, 2), bp.t.slice(3), bp.s, "abrirAba('placar')", bp.cls + (escalado ? " vd" : ""));
   if (finLigado()) { const r = resumoFin(); bt("💰", "Financeiro", r.txt, "abrirAba('fin')", r.cls); }
   if (podeAba("cards")) bt("🃏", "Cards", DADOS?.config?.cards_publicos ? "Cards e craque da rodada" : "Só você vê por enquanto", "abrirAba('cards')");
   // gestão (cada botão só aparece com a permissão)
@@ -631,6 +636,9 @@ const GRUPOS_CONFIG = [
         ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"],
         ["modulo_destaques", "Artilheiro e paredão da rodada", "aparecem em Jogos, Destaques e na ficha", "simnao"],
         ["modulo_recordes", "Recordes e conquistas", "quadro de recordes nos Destaques e selos na ficha", "simnao"],
+        ["modulo_placar", "Placar ao vivo", "marcar os lances durante o jogo; todos acompanham", "simnao"],
+        ["placar_assistencias", "Placar ao vivo: assistências", "depois do gol, pergunta quem deu o passe", "simnao"],
+        ["placar_defesas", "Placar ao vivo: defesas difíceis", "", "simnao"],
         ["modulo_financeiro", "Financeiro", "mensalidades, caixa e Pix; quem vê o quê é definido nos perfis", "simnao"]] },
   { t: "🔔 Notificações", d: "Quando o app manda os lembretes automáticos. Cada pessoa liga ou desliga cada tipo em Minha conta.",
     k: [["notif_lembrete_presenca_horas", "Lembrete da lista", "horas antes de a lista fechar (26 = quinta 18h para lista que fecha sexta 20h)"],

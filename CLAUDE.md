@@ -65,5 +65,11 @@
   por 30 min; aparece a partir de `previsao_dias` antes do jogo; o cron avisa quem organiza se a chuva passar de
   `previsao_alerta_chuva`% (uma vez por jogo). `/api/agenda.ics` = evento semanal com lembrete. Resumo da rodada: PNG no
   canvas (`public/js/resumo.js`), botão no detalhe de cada jogo em Jogos.
+- Placar ao vivo (`modulo_placar`, `public/js/placar.js`, rotas `/api/admin/placar/:data/...` e `/api/placar` para acompanhar):
+  só em jogo com times publicados (`escalado`). Cada lance (`lances`: gol, gol_contra, assistencia com `ref_id` do gol, defesa)
+  soma direto em `participacoes` (gols, gols_contra, assistencias, defesas); desfazer subtrai (e leva a assistência junto).
+  Cronômetro em `jogos.vivo_inicio`/`vivo_acumulado`; `vivo_ativo` = já começou (aparece "Ao vivo" para todos).
+  Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; só gols = um toque marca, segurar = gol contra.
+  "Encerrar e lançar" finaliza o jogo e abre a votação. Lançar jogo pela tela antiga preserva assistências e defesas.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

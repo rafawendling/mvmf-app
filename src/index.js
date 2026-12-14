@@ -137,7 +137,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], local: ["config"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], local: ["config"], placar: ["placar_vivo", "lancar_jogos"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -174,6 +174,7 @@ async function rotear(req, env, url) {
   }
   if (m === "GET" && p === "/api/previsao") { const u = await usuarioDaSessao(req, env); if (!u) falha(401, "Entre no app para continuar."); return verPrevisao(env); }
   if (m === "GET" && p === "/api/agenda.ics") return agendaIcs(env);
+  if (m === "GET" && p === "/api/placar") { await exigir(req, env, "estatisticas"); return verPlacar(env, null, false); }
   if (seg[1] === "fin" && m === "GET") return finPainel(env, await exigir(req, env, "fin_propria", "fin_caixa", "fin_todos", "fin_lancar"));
   if (seg[1] === "minha" && seg[2] === "foto") {
     const u = await exigir(req, env, "foto_propria");
@@ -211,6 +212,7 @@ async function rotear(req, env, url) {
       if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
     }
     if (rec === "avisos" && m === "POST") return adminAviso(env, adm, await corpo(req));
+    if (rec === "placar") return adminPlacar(env, adm, m, id, acao, seg[5], req);
     if (rec === "local" && m === "GET") return buscarLocal(url.searchParams.get("q"));
     if (rec === "local" && m === "PUT") return adminSalvarLocal(env, await corpo(req));
     if (rec === "fin") return adminFin(env, adm, m, id, acao, url, req);
@@ -255,12 +257,14 @@ async function rotear(req, env, url) {
 async function dadosPublicos(req, env) {
   const u = await usuarioDaSessao(req, env);
   if (u ? !pode(u, "estatisticas") : !(await permsVisitante(env)).has("estatisticas")) falha(u ? 403 : 401, "Entre no app para ver as estatísticas.");
-  const [jog, jogos, part, cfg, votos] = await env.DB.batch([
+  const [jog, jogos, part, cfg, votos, lances, vivo] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
-    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
-    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes')"),
+    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem, assistencias, defesas FROM participacoes"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes','modulo_placar')"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
+    env.DB.prepare("SELECT l.jogo_id, l.tipo, l.jogador_id, l.time, l.minuto, l.ref_id, l.id FROM lances l JOIN jogos j ON j.id = l.jogo_id WHERE j.status = 'finalizado' ORDER BY l.id"),
+    env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'escalado' AND vivo_ativo = 1"),
   ]);
   const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
   const craques = craquesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
@@ -269,7 +273,8 @@ async function dadosPublicos(req, env) {
   const paredoes = destaques ? paredoesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
     .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media })) : [];
   return json({
-    jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques, paredoes,
+    jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques, paredoes, lances: lances.results,
+    ao_vivo: (config.modulo_placar ?? 1) === 1 ? vivo.results[0] || null : null,
     config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0,
       modulo_destaques: destaques ? 1 : 0, modulo_recordes: config.modulo_recordes ?? 1 },
   });
@@ -662,6 +667,87 @@ async function adminAviso(env, adm, b) {
   const n = await notificar(env, null, "avisos", { titulo: "📣 " + (titulo || "Aviso do MVMF"), corpo: corpoTxt, url: "/" });
   await logar(env, adm.id, "aviso");
   return json({ ok: true, aparelhos: n });
+}
+
+/* ------------------------------------------------------------------ placar ao vivo */
+const COL_LANCE = { gol: "gols", gol_contra: "gols_contra", assistencia: "assistencias", defesa: "defesas" };
+const segundosJogo = g => (g.vivo_acumulado || 0) + (g.vivo_inicio ? Math.max(0, Math.floor((Date.now() - Date.parse(g.vivo_inicio)) / 1000)) : 0);
+async function verPlacar(env, data, gestao) {
+  const g = data
+    ? await env.DB.prepare("SELECT id, data, status, vivo_inicio, vivo_acumulado, vivo_ativo FROM jogos WHERE data = ?").bind(data).first()
+    : await env.DB.prepare("SELECT id, data, status, vivo_inicio, vivo_acumulado, vivo_ativo FROM jogos WHERE status = 'escalado' AND vivo_ativo = 1 ORDER BY data DESC LIMIT 1").first();
+  if (!g) return json({ jogo: null });
+  const [ps, ls, cfg] = await env.DB.batch([
+    env.DB.prepare(`SELECT p.jogador_id AS id, j.nome, j.tipo, j.pos_principal, p.time, p.goleiro, p.titular, p.gols, p.gols_contra, p.assistencias, p.defesas
+      FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id WHERE p.jogo_id = ? ORDER BY p.goleiro DESC, p.ordem`).bind(g.id),
+    env.DB.prepare("SELECT l.id, l.tipo, l.jogador_id, l.time, l.minuto, l.ref_id, j.nome FROM lances l JOIN jogadores j ON j.id = l.jogador_id WHERE l.jogo_id = ? ORDER BY l.id").bind(g.id),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('placar_assistencias', 'placar_defesas', 'jogo_duracao')"),
+  ]);
+  const c = Object.fromEntries(cfg.results.map(x => [x.chave, x.valor]));
+  const pl = t => ps.results.filter(p => p.time === t).reduce((a, p) => a + p.gols, 0) + ps.results.filter(p => p.time !== t).reduce((a, p) => a + p.gols_contra, 0);
+  return json({ jogo: { id: g.id, data: g.data, status: g.status, ativo: !!g.vivo_ativo, rodando: !!g.vivo_inicio, segundos: segundosJogo(g), azul: pl("Azul"), verde: pl("Verde") },
+    jogadores: ps.results, lances: ls.results, gestao,
+    opcoes: { assistencias: num(c.placar_assistencias, 1) === 1, defesas: num(c.placar_defesas, 0) === 1 } });
+}
+async function adminPlacar(env, adm, m, data, acao, lanceId, req) {
+  dataValida(data);
+  const g = await env.DB.prepare("SELECT id, data, status, vivo_inicio, vivo_acumulado FROM jogos WHERE data = ?").bind(data).first();
+  if (!g) falha(404, "Esse jogo ainda não tem times publicados.");
+  if (m === "GET") return verPlacar(env, data, true);
+  if (g.status !== "escalado") falha(409, "Esse jogo já foi encerrado. Para corrigir, use Lançar jogo.");
+  const b = m === "DELETE" ? {} : await req.json().catch(() => ({}));
+  if (acao === "relogio") {
+    const seg = segundosJogo(g);
+    const st = b.acao === "iniciar" ? env.DB.prepare("UPDATE jogos SET vivo_inicio = COALESCE(vivo_inicio, ?), vivo_ativo = 1 WHERE id = ?").bind(agora(), g.id)
+      : b.acao === "pausar" ? env.DB.prepare("UPDATE jogos SET vivo_acumulado = ?, vivo_inicio = NULL WHERE id = ?").bind(seg, g.id)
+      : b.acao === "zerar" ? env.DB.prepare("UPDATE jogos SET vivo_acumulado = 0, vivo_inicio = NULL WHERE id = ?").bind(g.id) : null;
+    if (!st) falha(400, "Ação inválida.");
+    await st.run();
+    return verPlacar(env, data, true);
+  }
+  if (acao === "lance" && m === "POST") {
+    const col = COL_LANCE[b.tipo];
+    if (!col) falha(400, "Lance inválido.");
+    const p = await env.DB.prepare("SELECT time FROM participacoes WHERE jogo_id = ? AND jogador_id = ?").bind(g.id, +b.jogador_id || 0).first();
+    if (!p) falha(400, "Esse jogador não está no jogo.");
+    const minuto = Math.floor(segundosJogo(g) / 60) + 1;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO lances (jogo_id, tipo, jogador_id, time, minuto, ref_id, por_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(g.id, b.tipo, +b.jogador_id, p.time, minuto, b.ref_id ? +b.ref_id : null, adm.id, agora()),
+      env.DB.prepare(`UPDATE participacoes SET ${col} = ${col} + 1 WHERE jogo_id = ? AND jogador_id = ?`).bind(g.id, +b.jogador_id),
+      env.DB.prepare("UPDATE jogos SET vivo_ativo = 1 WHERE id = ?").bind(g.id),
+    ]);
+    return verPlacar(env, data, true);
+  }
+  if (acao === "lance" && m === "DELETE") {
+    const alvo = lanceId ? await env.DB.prepare("SELECT * FROM lances WHERE id = ? AND jogo_id = ?").bind(+lanceId, g.id).first()
+      : await env.DB.prepare("SELECT * FROM lances WHERE jogo_id = ? ORDER BY id DESC LIMIT 1").bind(g.id).first();
+    if (!alvo) falha(404, "Nenhum lance para desfazer.");
+    // desfaz o lance e a assistência ligada a ele
+    const ligados = (await env.DB.prepare("SELECT * FROM lances WHERE ref_id = ?").bind(alvo.id).all()).results;
+    const sts = [];
+    for (const l of [alvo, ...ligados]) {
+      sts.push(env.DB.prepare(`UPDATE participacoes SET ${COL_LANCE[l.tipo]} = MAX(0, ${COL_LANCE[l.tipo]} - 1) WHERE jogo_id = ? AND jogador_id = ?`).bind(g.id, l.jogador_id));
+      sts.push(env.DB.prepare("DELETE FROM lances WHERE id = ?").bind(l.id));
+    }
+    await env.DB.batch(sts);
+    return verPlacar(env, data, true);
+  }
+  if (acao === "jogador" && m === "POST") {
+    const j = await env.DB.prepare("SELECT id FROM jogadores WHERE id = ?").bind(+b.jogador_id || 0).first();
+    if (!j || !["Azul", "Verde"].includes(b.time)) falha(400, "Escolha o jogador e o time.");
+    await env.DB.prepare(`INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, titular, ordem)
+      VALUES (?1, ?2, ?3, 0, 0, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM participacoes WHERE jogo_id = ?1))
+      ON CONFLICT DO NOTHING`).bind(g.id, j.id, b.time).run();
+    return verPlacar(env, data, true);
+  }
+  if (acao === "encerrar" && m === "POST") {
+    await env.DB.prepare("UPDATE jogos SET status = 'finalizado', vivo_acumulado = ?, vivo_inicio = NULL, atualizado_em = datetime('now') WHERE id = ?").bind(segundosJogo(g), g.id).run();
+    await abrirVotacaoAuto(env, data);
+    await logar(env, adm.id, "placar:encerrou:" + data);
+    return json({ ok: true });
+  }
+  falha(404, "Rota não encontrada.");
 }
 
 /* ------------------------------------------------------------------ previsão do tempo e agenda */
@@ -1091,6 +1177,10 @@ async function adminSalvarJogo(env, data, b) {
   const desconhecido = parts.find(x => !conhecidos.has(x.nome.toLowerCase()));
   if (desconhecido) falha(400, `${desconhecido.nome} não está cadastrado.`);
 
+  const ant = await env.DB.prepare(
+    `SELECT j.nome, p.assistencias, p.defesas FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id JOIN jogos g ON g.id = p.jogo_id WHERE g.data = ?`).bind(data).all();
+  const antes = Object.fromEntries(ant.results.map(x => [x.nome.toLowerCase(), x]));
+  for (const x of parts) { const a = antes[x.nome.toLowerCase()]; x.ast = a?.assistencias || 0; x.def = a?.defesas || 0; }
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO jogadores (nome, tipo)
@@ -1102,11 +1192,12 @@ async function adminSalvarJogo(env, data, b) {
     ).bind(data, status, b.obs ? String(b.obs).slice(0, 300) : null),
     env.DB.prepare("DELETE FROM participacoes WHERE jogo_id = (SELECT id FROM jogos WHERE data = ?)").bind(data),
     env.DB.prepare(
-      `INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem)
+      `INSERT INTO participacoes (jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem, assistencias, defesas)
        SELECT (SELECT id FROM jogos WHERE data = ?1),
               (SELECT id FROM jogadores WHERE nome = json_extract(value, '$.nome') COLLATE NOCASE),
               json_extract(value, '$.time'), json_extract(value, '$.goleiro'), json_extract(value, '$.titular'), json_extract(value, '$.camisa'),
-              json_extract(value, '$.gols'), json_extract(value, '$.gc'), json_extract(value, '$.adv'), json_extract(value, '$.ordem')
+              json_extract(value, '$.gols'), json_extract(value, '$.gc'), json_extract(value, '$.adv'), json_extract(value, '$.ordem'),
+              json_extract(value, '$.ast'), json_extract(value, '$.def')
          FROM json_each(?2)`
     ).bind(data, JSON.stringify(parts)),
   ]);

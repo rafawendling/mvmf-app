@@ -58,7 +58,7 @@ function calcular(D, per){
     .sort((a, b) => jogoPor[a.jogo_id].data.localeCompare(jogoPor[b.jogo_id].data) || a.ordem - b.ordem)
     .map((p, i) => ({
       r: i + 1, data: serial(jogoPor[p.jogo_id].data), time: p.time, nome: nomeDe[p.jogador_id] || "",
-      gol: !!p.goleiro, cam: p.camisa ?? "", gols: p.gols || 0, og: p.gols_contra || 0, adv: !!p.advertencia,
+      gol: !!p.goleiro, cam: p.camisa ?? "", gols: p.gols || 0, og: p.gols_contra || 0, adv: !!p.advertencia, ast: p.assistencias || 0, def: p.defesas || 0,
     }));
   const minPct = Number(D.config?.min_presenca ?? 0.3);
   
@@ -94,7 +94,7 @@ function calcular(D, per){
     const b = l.gol ? p.G : p.L;
     b.j++; b[res]++;
     if (l.gol) p.G.gs += contra; else p.L.gols += l.gols;
-    p.og += l.og; if (l.adv) p.adv++;
+    p.og += l.og; if (l.adv) p.adv++; p.ast = (p.ast || 0) + l.ast; p.def = (p.def || 0) + l.def;
     p.hist.push({ jogo: jg, time: l.time, gol: l.gol, gols: l.gols, og: l.og, res, cam: l.cam });
   }
   for (const jg of jogos) {
@@ -243,6 +243,8 @@ function renderDestaques(){
     (S.players.some(p => p.craques) ? top5("Craque da rodada", "⭐", S.players.filter(p => p.craques).sort(by(desc(p => p.craques), desc(p => p.L.aprov))), p => p.craques) : "") +
     (destaquesLigados() && S.players.some(p => p.artilheiro) ? top5("Mais vezes artilheiro", "⚽", S.players.filter(p => p.artilheiro).sort(by(desc(p => p.artilheiro), desc(p => p.L.gols))), p => p.artilheiro) : "") +
     (destaquesLigados() && S.players.some(p => p.paredao) ? top5("Mais vezes paredão", "🧤", S.players.filter(p => p.paredao).sort(by(desc(p => p.paredao), desc(p => p.G.aprov))), p => p.paredao) : "") +
+    (S.players.some(p => p.ast) ? top5("Mais assistências", "🅰️", S.players.filter(p => p.ast).sort(by(desc(p => p.ast))), p => p.ast) : "") +
+    (S.players.some(p => p.def) ? top5("Mais defesas difíceis", "🧤", S.players.filter(p => p.def).sort(by(desc(p => p.def))), p => p.def) : "") +
     top5("Mais presentes", "📅", S.players.filter(p => p.jt).sort(by(desc(p => p.jt))), p => `${p.jt} de ${S.total}`) +
     (recordesLigados() ? cardRecordes() : `<div class="card top5"><h3><span class="ico">📌</span>Recordes</h3><ol style="list-style:none;padding:0">
       ${maiorGoleada ? `<li class="rec"><span>Maior diferença</span><b>${j(maiorGoleada)}</b></li>` : ""}
@@ -308,6 +310,15 @@ function mudarPeriodo(tipo, val) {
 }
 
 /* ---------- Jogos ---------- */
+function lancesJogo(id) {
+  const ls = (DADOS.lances || []).filter(l => l.jogo_id === id); if (!ls.length) return "";
+  const nome = Object.fromEntries(DADOS.jogadores.map(j => [j.id, j.nome]));
+  const ic = { gol: "⚽", gol_contra: "↩️", defesa: "🧤" };
+  return `<div class="jogo-lances"><b>Lances</b> · ${ls.filter(l => l.tipo !== "assistencia").map(l => {
+    const a = ls.find(x => x.ref_id === l.id);
+    return `${l.minuto}' ${ic[l.tipo]} ${esc(nome[l.jogador_id])}${l.tipo === "gol_contra" ? " (contra)" : ""}${a ? ` <i>(${esc(nome[a.jogador_id])})</i>` : ""}`;
+  }).join(" · ")}</div>`;
+}
 function renderJogos(){
   const li = l => `<li><span><span class="num">${l.cam || ""}</span>${l.nome ? nomeHTML(S.players.find(p => p.nome === l.nome) || { nome: l.nome }) : "<i>sem nome</i>"}${l.gol ? " 🧤" : ""}</span>
     <span>${"⚽".repeat(Math.min(l.gols, 8))}${l.gols > 8 ? "×" + l.gols : ""}${l.og ? ` <span class="og">${l.og} contra</span>` : ""}</span></li>`;
@@ -322,7 +333,7 @@ function renderJogos(){
     return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}</div>
       <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div>
       ${cq}</summary>
-      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div><div class="jogo-craque"></div>
+      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div>${lancesJogo(g.id)}<div class="jogo-craque"></div>
       <div class="jogo-acoes"><button class="btn sec" onclick="compartilharResumo(${g.d}, this)">🖼️ Resumo da rodada</button></div></details>`;
   }).join("");
 }
@@ -348,8 +359,8 @@ function abrirJogador(nome){
   const m = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   let h = "";
   if (p.L.j) h += `<h3>Na linha</h3><div class="mini">${m(p.L.j, "jogos")}${m(p.L.gols, "gols")}${m(p.L.pts, "pontos")}${m(pct(p.L.aprov), "aproveit.")}
-    ${m(`${p.L.v}-${p.L.e}-${p.L.d}`, "V-E-D")}${m(dec(p.L.gpj), "gols/jogo")}${m(pct(p.L.pres), "presença")}${m(p.og, "gols contra")}${p.craques ? m("⭐ " + p.craques, "craque da rodada") : ""}${p.artilheiro ? m("⚽ " + p.artilheiro, "artilheiro da rodada") : ""}</div>`;
-  if (p.G.j) h += `<h3>No gol 🧤</h3><div class="mini">${m(p.G.j, "jogos")}${m(p.G.pts, "pontos")}${m(pct(p.G.aprov), "aproveit.")}${m(dec(p.G.media), "gols sofr./jogo")}${p.paredao ? m("🧤 " + p.paredao, "paredão da rodada") : ""}</div>`;
+    ${m(`${p.L.v}-${p.L.e}-${p.L.d}`, "V-E-D")}${m(dec(p.L.gpj), "gols/jogo")}${m(pct(p.L.pres), "presença")}${m(p.og, "gols contra")}${p.craques ? m("⭐ " + p.craques, "craque da rodada") : ""}${p.artilheiro ? m("⚽ " + p.artilheiro, "artilheiro da rodada") : ""}${p.ast ? m(p.ast, "assistências") : ""}</div>`;
+  if (p.G.j) h += `<h3>No gol 🧤</h3><div class="mini">${m(p.G.j, "jogos")}${m(p.G.pts, "pontos")}${m(pct(p.G.aprov), "aproveit.")}${m(dec(p.G.media), "gols sofr./jogo")}${p.paredao ? m("🧤 " + p.paredao, "paredão da rodada") : ""}${p.def ? m(p.def, "defesas difíceis") : ""}</div>`;
   if (PER.tipo !== "tudo") h = `<p class="note">Números de ${esc(nomePeriodo())}.</p>` + h;
   if (recordesLigados()) { const cq = conquistas(nome);
     if (cq.length) h += `<h3>🏅 Conquistas</h3><div class="conq">${cq.map(([i, t, s, c]) => `<div class="${c || ""}"><span>${i}</span><b>${esc(t)}</b><small>${esc(s)}</small></div>`).join("")}</div>`; }
