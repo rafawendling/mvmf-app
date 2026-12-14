@@ -61,6 +61,7 @@ async function renderPresencaApp(msg = "") {
     <div><b>${d.fila.length + d.filaGol.length}</b><span>NA FILA</span></div></div>`;
   let h = `${msg}<div class="card"><h3>${diaJogoTxt(L.data, L.hora)}</h3><p class="note">${sitTxt}</p>${L.obs ? `<div class="msg info">${esc(L.obs)}</div>` : ""}
       ${botoes}${meu}${cont}</div>
+    ${blocoPrevisao(L.data)}
     <div class="card">${bloco("Goleiros", d.goleiros)}${bloco(`Linha · ${d.linha.length} de ${L.vagas_linha}`, d.linha)}
       ${bloco("Fila de espera · goleiros", d.filaGol, true)}${bloco("Fila de espera", d.fila, true)}
       ${d.naoVao.length ? `<div class="pr-tag">Não vão</div><p class="note">${d.naoVao.map(x => esc(x.nome)).join(", ")}</p>` : ""}

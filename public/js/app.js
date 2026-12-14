@@ -52,7 +52,7 @@ function abrirAba(t, sub) {
 /* ---------------------------------------------------------------- conta */
 async function carregarEu() {
   try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; PERMS = new Set(r.perms || []); } catch (e) { EU = null; PERMS = new Set(); }
-  await Promise.all([carregarPresenca(), carregarFin()]);
+  await Promise.all([carregarPresenca(), carregarFin(), carregarPrevisao()]);
   atualizarSelo();
   $("#conta").innerHTML = EU
     ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b><small>${esc(EU.perfil || "")}</small></div><button class="btn-claro" onclick="sair()">Sair</button>`
@@ -570,7 +570,7 @@ function renderTimesDoDia() {
       ${res.length ? `<div class="papel">Reservas</div><ul class="tl">${res.map(li).join("")}</ul>` : ""}</div>`;
   };
   alvo.innerHTML = `<p class="note">Jogo de ${d}/${m}/${y}. Convidados em <span class="conv">laranja</span>.</p>
-    <div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div>`;
+    ${blocoPrevisao(esc_.data)}<div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div>`;
 }
 
 const TIPOS_REGRA = {
@@ -637,7 +637,11 @@ const GRUPOS_CONFIG = [
         ["notif_lembrete_voto_horas", "Lembrete de votar", "horas antes de a votação fechar"]] },
   { t: "📅 Jogo da semana", d: "Dia e horário do jogo. Servem para a lista de presença, a previsão do tempo e o calendário.",
     k: [["jogo_dia", "Dia da semana", "", "lista", [["0", "Domingo"], ["1", "Segunda"], ["2", "Terça"], ["3", "Quarta"], ["4", "Quinta"], ["5", "Sexta"], ["6", "Sábado"]]],
-        ["jogo_hora", "Horário de início", "ex.: 08:00"], ["jogo_duracao", "Duração", "em horas"]] },
+        ["jogo_hora", "Horário de início", "ex.: 08:00"], ["jogo_duracao", "Duração", "em horas"]], local: true },
+  { t: "🌤️ Previsão e calendário", d: "Previsão do tempo (Open-Meteo) para o horário do jogo, no local cadastrado em Jogo da semana.",
+    k: [["modulo_previsao", "Mostrar a previsão do tempo", "na presença e em Times do dia", "simnao"], ["previsao_dias", "Mostrar a partir de", "dias antes do jogo (máx. 14)"],
+        ["previsao_alerta_chuva", "Avisar com chuva acima de", "% de chance no horário do jogo; vai para quem organiza (0 = não avisa)"],
+        ["modulo_agenda", "Botão Adicionar ao calendário", "evento semanal no celular, com lembrete 2h antes", "simnao"]] },
   { t: "✋ Presença", d: "Padrão de toda semana. Os prazos contam em dias antes do jogo (ex.: jogo no sábado, 5 dias antes = segunda). Dá para mudar só um jogo na tela da lista.",
     k: [["presenca_auto", "Abrir a lista sozinha", "Não = o organizador abre", "simnao"], ["presenca_vagas_linha", "Vagas na linha", ""], ["presenca_vagas_gol", "Vagas de goleiro", ""],
         ["presenca_abre_dias", "Abre quantos dias antes", ""], ["presenca_abre_hora", "…a que horas", "ex.: 12:00"],
@@ -693,13 +697,36 @@ async function admConfig(c) {
       return `<td><label><span>${sg}</span><input data-k="${k}" value="${esc(fmt(v[k]))}" inputmode="decimal"></label></td>`; }).join("")}</tr>`).join("")}
     </tbody></table></div>`;
   const html = GRUPOS_CONFIG.map(g => `<details class="card cfg-grupo"><summary><h3>${g.t}</h3><p class="note">${g.d}</p></summary>
-    ${g.k.map(campo).join("")}${g.grade ? grade() : ""}</details>`).join("");
+    ${g.k.map(campo).join("")}${g.grade ? grade() : ""}${g.local ? campoLocal(v.jogo_local) : ""}</details>`).join("");
   const outras = config.filter(x => !usadas.has(x.chave));
   c.innerHTML = `<p class="note">Toque em um grupo para abrir. Números com vírgula ou ponto (0,30 = 30%). Só o que você mudar é salvo.</p>
     ${html}
     ${outras.length ? `<details class="card cfg-grupo"><summary><h3>⚙️ Outras</h3></summary>${outras.map(x => campo([x.chave, x.descricao || x.chave, x.chave])).join("")}</details>` : ""}
     <div class="cfg-barra"><button class="btn ok" onclick="admSalvarConfig()">Salvar configurações</button><span id="cfg-msg"></span></div>`;
   c.querySelectorAll("[data-k]").forEach(e => { e.dataset.orig = e.value; });
+}
+function campoLocal(atual) {
+  return `<div class="cfg-local"><div><b>Local do jogo</b><small>Digite o nome do campo ou o endereço e escolha na lista. Usado na previsão e no calendário.</small>
+    <div class="loc-atual">${atual ? "📍 " + esc(atual) : "Nenhum local cadastrado."}</div>
+    <div class="loc-busca"><input id="loc-q" placeholder="ex.: Arena Society, Canoas"><button class="btn sec" onclick="admBuscarLocal()">Buscar</button></div>
+    <div id="loc-res"></div></div></div>`;
+}
+async function admBuscarLocal() {
+  const alvo = $("#loc-res"); alvo.innerHTML = `<p class="note">Procurando…</p>`;
+  try {
+    const { locais } = await API("GET", "/api/admin/local?q=" + encodeURIComponent($("#loc-q").value));
+    ADM.locais = locais;
+    alvo.innerHTML = locais.length ? locais.map((l, i) => `<button class="loc-op" onclick="admEscolherLocal(${i})">📍 ${esc(l.nome)}</button>`).join("")
+      : `<p class="note">Nada encontrado. Tente o bairro e a cidade.</p>`;
+  } catch (e) { alvo.innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+async function admEscolherLocal(i) {
+  const l = ADM.locais[i];
+  const nome = prompt("Nome que vai aparecer (pode encurtar):", l.nome.split(",").slice(0, 3).join(",").trim());
+  if (nome === null) return;
+  await API("PUT", "/api/admin/local", { nome: nome || l.nome, lat: l.lat, lon: l.lon });
+  $(".loc-atual").textContent = "📍 " + (nome || l.nome); $("#loc-res").innerHTML = `<div class="msg ok">Local salvo.</div>`;
+  carregarPrevisao();
 }
 async function admSalvarConfig() {
   const b = {};

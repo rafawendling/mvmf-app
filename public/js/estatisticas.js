@@ -322,7 +322,8 @@ function renderJogos(){
     return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}</div>
       <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div>
       ${cq}</summary>
-      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div><div class="jogo-craque"></div></details>`;
+      <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div><div class="jogo-craque"></div>
+      <div class="jogo-acoes"><button class="btn sec" onclick="compartilharResumo(${g.d}, this)">🖼️ Resumo da rodada</button></div></details>`;
   }).join("");
 }
 

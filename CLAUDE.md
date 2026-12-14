@@ -60,5 +60,10 @@
   nota da rodada (`paredoesDasRodadas` em nota.js). Recordes e conquistas (`modulo_recordes`) calculados no front (`recordes`,
   `conquistas` em estatisticas.js). Período (mês/semestre/ano/tudo, `PER`): `S` = período escolhido, `SA` = todos os jogos
   (Jogos e conquistas usam `SA`); o mínimo de presença vale sobre os jogos do período.
+- Previsão e agenda (`modulo_previsao`, `modulo_agenda`): local em `jogo_local`/`jogo_lat`/`jogo_lon` (busca pelo nome ou endereço
+  no OpenStreetMap, com o geocoding do Open-Meteo como reserva); previsão do Open-Meteo para as horas do jogo, guardada no cache
+  por 30 min; aparece a partir de `previsao_dias` antes do jogo; o cron avisa quem organiza se a chuva passar de
+  `previsao_alerta_chuva`% (uma vez por jogo). `/api/agenda.ics` = evento semanal com lembrete. Resumo da rodada: PNG no
+  canvas (`public/js/resumo.js`), botão no detalhe de cada jogo em Jogos.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

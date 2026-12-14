@@ -137,7 +137,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], local: ["config"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -172,6 +172,8 @@ async function rotear(req, env, url) {
     if (m === "PUT" && seg[2] === "prefs") return pushSalvarPrefs(env, u, await corpo(req));
     if (m === "POST" && seg[2] === "teste") return pushTeste(env, u);
   }
+  if (m === "GET" && p === "/api/previsao") { const u = await usuarioDaSessao(req, env); if (!u) falha(401, "Entre no app para continuar."); return verPrevisao(env); }
+  if (m === "GET" && p === "/api/agenda.ics") return agendaIcs(env);
   if (seg[1] === "fin" && m === "GET") return finPainel(env, await exigir(req, env, "fin_propria", "fin_caixa", "fin_todos", "fin_lancar"));
   if (seg[1] === "minha" && seg[2] === "foto") {
     const u = await exigir(req, env, "foto_propria");
@@ -209,6 +211,8 @@ async function rotear(req, env, url) {
       if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
     }
     if (rec === "avisos" && m === "POST") return adminAviso(env, adm, await corpo(req));
+    if (rec === "local" && m === "GET") return buscarLocal(url.searchParams.get("q"));
+    if (rec === "local" && m === "PUT") return adminSalvarLocal(env, await corpo(req));
     if (rec === "fin") return adminFin(env, adm, m, id, acao, url, req);
     if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
@@ -600,8 +604,9 @@ async function tarefasAgendadas(env) {
         { titulo: "🗳️ Falta o seu voto", corpo: `A votação do jogo de ${dataCurta(g.data)} fecha em breve.`, url: "/#votar" }, "lembrete-voto:" + g.id);
     }
     for (const g of fechadas.results)
-      await notificar(env, null, "craque", { titulo: `⭐ Saiu o craque da rodada de ${dataCurta(g.data)}`, corpo: "Veja o card e as notas do jogo.", url: "/#cards" }, "craque:" + g.id);
+      await notificar(env, null, "craque", { titulo: `⭐ Saiu o craque da rodada de ${dataCurta(g.data)}`, corpo: "Veja o card, o artilheiro, o paredão e o resumo da rodada.", url: "/#jogos" }, "craque:" + g.id);
   }
+  await alertaChuva(env, cfg).catch(e => console.error("chuva", e));
   await processarFila(env, 10);
 }
 /* avisa quem saiu da fila e entrou na lista por causa desta mudança */
@@ -657,6 +662,97 @@ async function adminAviso(env, adm, b) {
   const n = await notificar(env, null, "avisos", { titulo: "📣 " + (titulo || "Aviso do MVMF"), corpo: corpoTxt, url: "/" });
   await logar(env, adm.id, "aviso");
   return json({ ok: true, aparelhos: n });
+}
+
+/* ------------------------------------------------------------------ previsão do tempo e agenda */
+const CLIMA = [[0, "☀️", "Céu limpo"], [1, "🌤️", "Poucas nuvens"], [2, "⛅", "Parcialmente nublado"], [3, "☁️", "Nublado"], [45, "🌫️", "Neblina"], [48, "🌫️", "Neblina"],
+  [51, "🌦️", "Garoa fraca"], [53, "🌦️", "Garoa"], [55, "🌧️", "Garoa forte"], [56, "🌧️", "Garoa congelante"], [57, "🌧️", "Garoa congelante"],
+  [61, "🌦️", "Chuva fraca"], [63, "🌧️", "Chuva"], [65, "🌧️", "Chuva forte"], [66, "🌧️", "Chuva congelante"], [67, "🌧️", "Chuva congelante"],
+  [71, "🌨️", "Neve"], [73, "🌨️", "Neve"], [75, "🌨️", "Neve"], [77, "🌨️", "Neve"], [80, "🌦️", "Pancadas de chuva"], [81, "🌧️", "Pancadas de chuva"],
+  [82, "⛈️", "Pancadas fortes"], [85, "🌨️", "Neve"], [86, "🌨️", "Neve"], [95, "⛈️", "Trovoadas"], [96, "⛈️", "Trovoadas com granizo"], [99, "⛈️", "Trovoadas com granizo"]];
+const clima = c => { const x = CLIMA.find(k => k[0] === c) || [c, "🌡️", ""]; return { icone: x[1], texto: x[2] }; };
+async function buscaJson(u, ttl = 1800) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const chave = new Request(u);
+  if (cache) { const r = await cache.match(chave); if (r) return r.json(); }
+  const r = await fetch(u, { headers: { "user-agent": "MVMF-app (futebol semanal)", "accept-language": "pt-BR" } });
+  if (!r.ok) throw new ErroHttp(502, "O serviço de previsão não respondeu. Tente de novo mais tarde.");
+  const dados = await r.json();
+  if (cache) await cache.put(chave, new Response(JSON.stringify(dados), { headers: { "content-type": "application/json", "cache-control": `max-age=${ttl}` } })).catch(() => {});
+  return dados;
+}
+/* procura o local pelo nome ou endereço (OpenStreetMap; se nada vier, o geocoding do Open-Meteo) */
+async function buscarLocal(q) {
+  q = String(q || "").trim();
+  if (q.length < 3) falha(400, "Digite o nome ou o endereço do local.");
+  let r = [];
+  try {
+    const os = await buscaJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=pt-BR&q=${encodeURIComponent(q)}`, 86400);
+    r = os.map(x => ({ nome: x.display_name, lat: +x.lat, lon: +x.lon }));
+  } catch (e) {}
+  if (!r.length) {
+    const om = await buscaJson(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=pt&name=${encodeURIComponent(q)}`, 86400).catch(() => ({}));
+    r = (om.results || []).map(x => ({ nome: [x.name, x.admin2, x.admin1, x.country].filter(Boolean).join(", "), lat: x.latitude, lon: x.longitude }));
+  }
+  return json({ locais: r });
+}
+async function adminSalvarLocal(env, b) {
+  const nome = String(b.nome || "").trim().slice(0, 160), lat = Number(b.lat), lon = Number(b.lon);
+  if (nome && (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) falha(400, "Escolha um dos locais encontrados.");
+  await env.DB.prepare(`UPDATE config SET valor = CASE chave WHEN 'jogo_local' THEN ?1 WHEN 'jogo_lat' THEN ?2 ELSE ?3 END WHERE chave IN ('jogo_local', 'jogo_lat', 'jogo_lon')`)
+    .bind(nome, nome ? String(lat) : "", nome ? String(lon) : "").run();
+  return json({ ok: true });
+}
+/* previsão para o horário do próximo jogo (null fora da janela de dias ou sem local) */
+async function previsaoDoJogo(cfg) {
+  if (num(cfg.modulo_previsao, 0) !== 1 || cfg.jogo_lat === "" || cfg.jogo_lat == null) return null;
+  const data = proximaDataJogo(cfg), fuso = num(cfg.fuso_horas, -3);
+  const inicio = Date.parse(instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso));
+  if (inicio - Date.now() > num(cfg.previsao_dias, 3) * 86400000) return { data, cedo: true };
+  const f = await buscaJson(`https://api.open-meteo.com/v1/forecast?latitude=${cfg.jogo_lat}&longitude=${cfg.jogo_lon}` +
+    `&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m&timezone=America%2FSao_Paulo&start_date=${data}&end_date=${data}`);
+  const hora = Number(String(cfg.jogo_hora || "08:00").split(":")[0]), dur = Math.max(1, Math.round(num(cfg.jogo_duracao, 2)));
+  const idx = [...Array(dur).keys()].map(i => hora + i).filter(h => h < 24);
+  const H = f.hourly || {};
+  if (!H.time || !idx.length) return null;
+  const mx = k => Math.max(...idx.map(i => H[k]?.[i] ?? 0));
+  const c = clima(H.weather_code?.[idx[0]]);
+  return { data, hora: cfg.jogo_hora, temp: Math.round(H.temperature_2m?.[idx[0]]), chuva: mx("precipitation_probability"), vento: Math.round(mx("wind_speed_10m")), ...c };
+}
+async function verPrevisao(env) {
+  const cfg = await lerConfigTexto(env);
+  const p = await previsaoDoJogo(cfg).catch(e => ({ erro: e.message }));
+  return json({ modulo: num(cfg.modulo_previsao, 0) === 1, agenda: num(cfg.modulo_agenda, 0) === 1, local: cfg.jogo_local || "", previsao_dias: num(cfg.previsao_dias, 3), previsao: p });
+}
+/* evento semanal do jogo para o calendário do celular */
+async function agendaIcs(env) {
+  const cfg = await lerConfigTexto(env);
+  const data = proximaDataJogo(cfg), fuso = num(cfg.fuso_horas, -3);
+  const ini = new Date(instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso)), fim = new Date(ini.getTime() + num(cfg.jogo_duracao, 2) * 3600000);
+  const f = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const dias = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const txt = t => String(t).replace(/[\\;,]/g, m => "\\" + m).replace(/\n/g, "\\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MVMF//Futebol//PT", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+    `UID:mvmf-jogo-semanal@mvmf`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(ini)}`, `DTEND:${f(fim)}`,
+    `RRULE:FREQ=WEEKLY;BYDAY=${dias[num(cfg.jogo_dia, 6)]}`, "SUMMARY:⚽ Futebol MVMF",
+    cfg.jogo_local ? `LOCATION:${txt(cfg.jogo_local)}` : null, "DESCRIPTION:Confirme presença no app do MVMF.",
+    "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:Futebol MVMF", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  return new Response(ics, { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="futebol-mvmf.ics"', "cache-control": "no-store" } });
+}
+/* no cron: avisa quem organiza se a chance de chuva no horário do jogo passar do limite (uma vez por jogo) */
+async function alertaChuva(env, cfg) {
+  const lim = num(cfg.previsao_alerta_chuva, 0);
+  if (!lim || num(cfg.modulo_previsao, 0) !== 1 || !cfg.jogo_lat) return;
+  const data = proximaDataJogo(cfg);
+  const ini = Date.parse(instanteLocal(data, 0, cfg.jogo_hora || "08:00", num(cfg.fuso_horas, -3)));
+  if (ini - Date.now() > 36 * 3600000) return;
+  const ja = await env.DB.prepare("SELECT 1 FROM notif_enviadas WHERE chave = ?").bind("chuva:" + data).first();
+  if (ja) return;
+  const p = await previsaoDoJogo(cfg).catch(() => null);
+  if (!p || p.cedo || p.chuva < lim) return;
+  const r = await env.DB.prepare(`SELECT a.jogador_id, a.papel, p.sistema, p.permissoes FROM acessos a LEFT JOIN perfis p ON p.id = a.perfil_id WHERE a.status = 'aprovado'`).all();
+  const ids = r.results.filter(x => x.papel === "admin" || x.sistema === "admin" || lerPerms(x.permissoes).some(k => ["avisos", "sorteio", "presenca_gerenciar"].includes(k))).map(x => x.jogador_id);
+  await notificar(env, ids, "avisos", { titulo: `🌧️ ${p.chuva}% de chance de chuva no jogo`, corpo: `${p.texto} · ${p.temp}° no horário do jogo de ${dataCurta(data)}. Se for cancelar, avise o grupo.`, url: "/#presenca" }, "chuva:" + data);
 }
 
 /* ------------------------------------------------------------------ financeiro */
@@ -1036,12 +1132,13 @@ async function adminExcluirJogo(env, data) {
 
 /* ------------------------------------------------------------------ admin: config e regras */
 async function adminLerConfig(env) {
-  const r = await env.DB.prepare("SELECT chave, valor, descricao FROM config WHERE chave NOT LIKE 'fin\\_%' ESCAPE '\\' AND chave <> 'app_url' ORDER BY chave").all();
+  const r = await env.DB.prepare("SELECT chave, valor, descricao FROM config WHERE chave NOT LIKE 'fin\\_%' ESCAPE '\\' AND chave NOT IN ('app_url', 'jogo_lat', 'jogo_lon') ORDER BY chave").all();
   return json({ config: r.results });
 }
 async function adminSalvarConfig(env, b) {
-  const itens = Object.entries(b || {}).filter(([k, v]) => !k.startsWith("fin_") && v !== "" && v != null && !isNaN(Number(v)))
-    .map(([k, v]) => ({ k, v: String(Number(v)) }));
+  const hora = v => /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v).trim());
+  const itens = Object.entries(b || {}).filter(([k, v]) => !k.startsWith("fin_") && !k.startsWith("jogo_l") && v !== "" && v != null && (!isNaN(Number(v)) || k.endsWith("_hora") && hora(v)))
+    .map(([k, v]) => ({ k, v: k.endsWith("_hora") ? String(v).trim().padStart(5, "0") : String(Number(v)) }));
   if (!itens.length) falha(400, "Nada para salvar.");
   // uma consulta só, qualquer que seja o número de chaves (limite de consultas do plano gratuito)
   await env.DB.prepare(

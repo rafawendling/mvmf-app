@@ -534,3 +534,12 @@ i.e,.fn-q.e{background:var(--verde)}i.s,.fn-q.s{background:#d9534f}
 .conq div{background:#f3f5f9;border-radius:12px;padding:10px;display:flex;flex-direction:column}
 .conq div.ouro{background:#fff6dc;border:1px solid #efd58a}
 .conq span{font-size:22px}.conq b{font-size:14px;margin-top:4px}.conq small{font-size:12px;color:var(--muted)}
+/* previsão, agenda e resumo */
+.pv-card{display:flex;flex-direction:column;gap:10px}
+.pv{display:flex;gap:14px;align-items:center;background:var(--azul-l);border-radius:14px;padding:12px 14px}
+.pv-i{font-size:44px;line-height:1}.pv b{display:block;font-size:28px;font-weight:800}.pv span{display:block;font-size:13.5px;color:#23466f}.pv small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.pv-cal{text-align:center;text-decoration:none;display:block}
+.jogo-acoes{padding:10px 12px;display:flex;justify-content:center}
+.cfg-local{margin:12px 16px 4px}.cfg-local small{display:block;font-size:12px;color:var(--muted)}.loc-atual{font-size:13.5px;margin:8px 0}
+.loc-busca{display:flex;gap:8px}.loc-busca input{flex:1;font:inherit;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:9px}
+.loc-op{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 11px;margin-top:6px;font:inherit;font-size:13.5px;cursor:pointer}
