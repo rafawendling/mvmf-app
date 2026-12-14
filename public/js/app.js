@@ -229,7 +229,7 @@ async function renderAdmin(aba) {
   // fica no grupo atual se ele tiver a aba (ex.: Regras do sorteio aberta a partir de Configurações)
   if (!ADM.grupo || !ADM.grupo[1].includes(ADM.aba)) ADM.grupo = GRUPOS_ADMIN.find(g => g[1].includes(ADM.aba));
   const grupo = ADM.grupo || ["Administração", abas.map(a => a[0])];
-  const sub = abas.filter(([k]) => grupo[1].includes(k)).map(([k, t]) => [k, t + (k === "acessos" && pend ? `<span class="cnt">${pend}</span>` : "")]);
+  const sub = abas.filter(([k]) => grupo[1].includes(k)).sort((a, b) => grupo[1].indexOf(a[0]) - grupo[1].indexOf(b[0])).map(([k, t]) => [k, t + (k === "acessos" && pend ? `<span class="cnt">${pend}</span>` : "")]);
   $("#admin").innerHTML = `<h2>${grupo[0]}</h2>
     ${sub.length > 1 ? `<div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>` : ""}
     <div id="adm-corpo"><div class="note">Carregando…</div></div>`;
@@ -652,89 +652,9 @@ async function admCriarRegra() {
 async function admExcluirRegra(id) { if (confirm("Excluir esta regra?")) { await API("DELETE", "/api/admin/regras/" + id); renderAdmin("regras"); } }
 
 /* Configurações agrupadas, com uma explicação curta por grupo */
-const GRUPOS_CONFIG = [
-  { t: "🧩 Módulos", d: "Liga e desliga recursos do app. Recurso desligado não aparece para ninguém.",
-    k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"],
-        ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"],
-        ["modulo_destaques", "Artilheiro e paredão da rodada", "aparecem em Jogos, Destaques e na ficha", "simnao"],
-        ["modulo_recordes", "Recordes e conquistas", "quadro de recordes nos Destaques e selos na ficha", "simnao"],
-        ["modulo_placar", "Placar ao vivo", "marcar os lances durante o jogo; todos acompanham", "simnao"],
-        ["placar_assistencias", "Placar ao vivo: assistências", "depois do gol, pergunta quem deu o passe", "simnao"],
-        ["placar_defesas", "Placar ao vivo: defesas difíceis", "", "simnao"],
-        ["modulo_financeiro", "Financeiro", "mensalidades, caixa e Pix; quem vê o quê é definido nos perfis", "simnao"]] },
-  { t: "🔔 Notificações", d: "Quando o app manda os lembretes automáticos. Cada pessoa liga ou desliga cada tipo em Minha conta.",
-    k: [["notif_lembrete_presenca_horas", "Lembrete da lista", "horas antes de a lista fechar (26 = quinta 18h para lista que fecha sexta 20h)"],
-        ["notif_lembrete_voto_horas", "Lembrete de votar", "horas antes de a votação fechar"]] },
-  { t: "📅 Jogo da semana", d: "Dia e horário do jogo. Servem para a lista de presença, a previsão do tempo e o calendário.",
-    k: [["jogo_dia", "Dia da semana", "", "lista", [["0", "Domingo"], ["1", "Segunda"], ["2", "Terça"], ["3", "Quarta"], ["4", "Quinta"], ["5", "Sexta"], ["6", "Sábado"]]],
-        ["jogo_hora", "Horário de início", "ex.: 08:00"], ["jogo_duracao", "Duração", "em horas"]], local: true },
-  { t: "🌤️ Previsão e calendário", d: "Previsão do tempo (Open-Meteo) para o horário do jogo, no local cadastrado em Jogo da semana.",
-    k: [["modulo_previsao", "Mostrar a previsão do tempo", "na presença e em Times do dia", "simnao"], ["previsao_dias", "Mostrar a partir de", "dias antes do jogo (máx. 14)"],
-        ["previsao_alerta_chuva", "Avisar com chuva acima de", "% de chance no horário do jogo; vai para quem organiza (0 = não avisa)"],
-        ["modulo_agenda", "Botão Adicionar ao calendário", "evento semanal no celular, com lembrete 2h antes", "simnao"]] },
-  { t: "✋ Presença", d: "Padrão de toda semana. Os prazos contam em dias antes do jogo (ex.: jogo no sábado, 5 dias antes = segunda). Dá para mudar só um jogo na tela da lista.",
-    k: [["presenca_auto", "Abrir a lista sozinha", "Não = o organizador abre", "simnao"], ["presenca_vagas_linha", "Vagas na linha", ""], ["presenca_vagas_gol", "Vagas de goleiro", ""],
-        ["presenca_abre_dias", "Abre quantos dias antes", ""], ["presenca_abre_hora", "…a que horas", "ex.: 12:00"],
-        ["presenca_prioridade_dias", "Prioridade dos fixos até quantos dias antes", "até lá, fixo passa na frente de convidado"], ["presenca_prioridade_hora", "…a que horas", ""],
-        ["presenca_fecha_dias", "Fecha quantos dias antes", ""], ["presenca_fecha_hora", "…a que horas", ""]] },
-  { t: "📊 Rankings", d: "Quem aparece normalmente nos rankings. Quem joga menos que o mínimo vai para o fim, em cinza.",
-    k: [["min_presenca", "Presença mínima", "fração dos jogos do ano (0,30 = 30%)"]] },
-  { t: "⭐ Nota geral: como é composta", d: "A nota de 0 a 99 de cada jogador junta a votação do grupo e os números do ano. É ela que define a cor do card e os potes do sorteio.",
-    k: [["peso_votacao", "Peso da votação", "atributos + notas das rodadas"], ["peso_numeros", "Peso dos números do ano", "aproveitamento e gols"],
-        ["peso_atributos", "Dentro da votação: peso dos atributos", "o resto são as notas das rodadas (0,5 = metade)"],
-        ["rodadas_media", "Rodadas que contam", "as últimas N rodadas, as recentes pesam mais"],
-        ["variacao_max_rodada", "Variação máxima por rodada", "quantos pontos a nota pode mudar de um jogo para o outro"]] },
-  { t: "📈 Nota geral: números do ano", d: "Como os números entram na nota. Cada jogador é comparado com o resto do grupo; os pesos dizem o que conta mais.",
-    k: [["num_peso_aproveitamento", "Linha: peso do aproveitamento", ""], ["num_peso_gols", "Linha: peso dos gols por jogo", ""],
-        ["num_gol_peso_aproveitamento", "Goleiro: peso do aproveitamento no gol", ""], ["num_gol_peso_sofridos", "Goleiro: peso dos gols sofridos", "menos gols sofridos = melhor"]] },
-  { t: "🧩 Atributos por posição", d: "Quanto cada atributo pesa na nota geral, conforme a posição principal. Número maior = conta mais; 0 = não conta. Os cards continuam mostrando todos os atributos.",
-    k: [["atributos_por_posicao", "Usar pesos por posição", "Não = todos os atributos pesam igual", "simnao"]], grade: true },
-  { t: "🗳️ Votação da rodada", d: "Notas de 1 a 5 que os fixos que jogaram dão depois de cada jogo. Voto anônimo; a nota só conta com o mínimo de votos.",
-    k: [["votacao_automatica", "Abrir sozinha ao finalizar o jogo", "", "simnao"], ["votacao_prazo_horas", "Prazo para votar", "em horas"],
-        ["votos_min", "Votos mínimos para uma nota contar", "protege o anonimato"],
-        ["descartar_extremos", "Descartar a maior e a menor nota", "", "simnao"], ["descartar_extremos_min", "…a partir de quantos votos", ""]] },
-  { t: "🧪 Avaliação de atributos", d: "Avaliação dos 6 atributos de cada jogador pelos fixos. O prazo de cada avaliação você escolhe ao abrir.",
-    k: [["ciclo_prazo_dias", "Prazo sugerido", "em dias"], ["revisao_atributos_meses", "Repetir a cada", "em meses (lembrete)"]] },
-  { t: "🃏 Cards", d: "Quem vê os cards e as cores. No modo destaque, quem tem nota acima do mínimo ganha o card preto e dourado; os demais ficam azul e verde.",
-    k: [["cards_publicos", "Cards visíveis para todos", "Não = só o administrador vê", "simnao"],
-        ["cards_faixas", "Cores", "", "lista", [["0", "Padrão + destaque"], ["1", "Bronze, prata, ouro e destaque"]]],
-        ["faixa_destaque", "Nota mínima do destaque", ""], ["faixa_prata", "Nota mínima do prata", "só no modo de 4 cores"], ["faixa_ouro", "Nota mínima do ouro", "só no modo de 4 cores"]] },
-  { t: "🎲 Sorteio", d: "Como os times são montados. Os pesos dizem quanto de diferença de nota o sorteio aceita para cumprir cada critério (em pontos de nota de 1 a 5).",
-    k: [["jogadores_linha", "Jogadores de linha por time", "fora o goleiro"], ["qtd_potes", "Potes", "divisão dos presentes por nota"],
-        ["peso_posicao", "Peso do equilíbrio de posições", "cada jogador sobrando numa posição"],
-        ["peso_regra_preferencial", "Peso das regras preferenciais", ""], ["peso_pe", "Peso do pé (canhotos divididos)", "0 = ignorar"],
-        ["rodizio_banco", "Rodízio do banco", "quem foi reserva começa titular", "simnao"],
-        ["dividir_convidados", "Espalhar convidados", "0 = não; 1 = peso normal"], ["equilibrar_atributos", "Equilibrar cada atributo", "0 = não; 1 = peso normal"]] },
-];
 const POS_GRADE = [["Atacante", "ata", ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"]], ["Meio ofensivo", "mo", ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"]],
   ["Meio defensivo", "md", ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"]], ["Ala", "ala", ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"]],
   ["Defesa", "def", ["FIN", "PAS", "DRI", "DEF", "VEL", "FIS"]], ["Goleiro", "gol", ["REF", "ELA", "POS", "SAI", "REP", "PES"]]];
-async function admConfig(c) {
-  const { config } = await API("GET", "/api/admin/config");
-  const v = Object.fromEntries(config.map(x => [x.chave, x.valor]));
-  const usadas = new Set();
-  const fmt = x => String(x ?? "").replace(".", ",");
-  const campo = ([k, rot, dica, tipo, ops]) => {
-    usadas.add(k);
-    if (v[k] == null) return "";
-    const ctl = tipo === "simnao" ? `<select data-k="${k}"><option value="1" ${v[k] !== "0" ? "selected" : ""}>Sim</option><option value="0" ${v[k] === "0" ? "selected" : ""}>Não</option></select>`
-      : tipo === "lista" ? `<select data-k="${k}">${ops.map(([o, t]) => `<option value="${o}" ${v[k] === o ? "selected" : ""}>${t}</option>`).join("")}</select>`
-      : `<input data-k="${k}" value="${esc(fmt(v[k]))}" inputmode="decimal">`;
-    return `<div class="cfg-row"><div><b>${esc(rot)}</b>${dica ? `<small>${esc(dica)}</small>` : ""}</div>${ctl}</div>`;
-  };
-  const grade = () => `<div class="tbl" style="margin-top:10px"><table class="cfg-grade"><thead><tr><th>Posição</th><th colspan="6">Pesos</th></tr></thead><tbody>
-    ${POS_GRADE.map(([pos, cod, sigs]) => `<tr><td><b>${pos}</b></td>${sigs.map(sg => { const k = `pp_${cod}_${sg}`; usadas.add(k);
-      return `<td><label><span>${sg}</span><input data-k="${k}" value="${esc(fmt(v[k]))}" inputmode="decimal"></label></td>`; }).join("")}</tr>`).join("")}
-    </tbody></table></div>`;
-  const html = GRUPOS_CONFIG.map(g => `<details class="card cfg-grupo"><summary><h3>${g.t}</h3><p class="note">${g.d}</p></summary>
-    ${g.k.map(campo).join("")}${g.grade ? grade() : ""}${g.local ? campoLocal(v.jogo_local) : ""}</details>`).join("");
-  const outras = config.filter(x => !usadas.has(x.chave));
-  c.innerHTML = `<p class="note">Toque em um grupo para abrir. Números com vírgula ou ponto (0,30 = 30%). Só o que você mudar é salvo.</p>
-    ${html}
-    ${outras.length ? `<details class="card cfg-grupo"><summary><h3>⚙️ Outras</h3></summary>${outras.map(x => campo([x.chave, x.descricao || x.chave, x.chave])).join("")}</details>` : ""}
-    <div class="cfg-barra"><button class="btn ok" onclick="admSalvarConfig()">Salvar configurações</button><span id="cfg-msg"></span></div>`;
-  c.querySelectorAll("[data-k]").forEach(e => { e.dataset.orig = e.value; });
-}
 function campoLocal(atual) {
   return `<div class="cfg-local"><div><b>Local do jogo</b><small>Digite o nome do campo ou o endereço e escolha na lista. Usado na previsão e no calendário.</small>
     <div class="loc-atual">${atual ? "📍 " + esc(atual) : "Nenhum local cadastrado."}</div>
@@ -760,7 +680,7 @@ async function admEscolherLocal(i) {
 }
 async function admSalvarConfig() {
   const b = {};
-  document.querySelectorAll(".cfg-grupo [data-k]").forEach(i => { if (i.value !== i.dataset.orig) b[i.dataset.k] = i.value.replace(",", "."); });
+  document.querySelectorAll(".cfg-grupo [data-k]").forEach(i => { if (i.value !== i.dataset.orig) b[i.dataset.k] = String(i.value).replace(",", "."); });
   if (!Object.keys(b).length) { $("#cfg-msg").innerHTML = `<span class="note">Nada mudou.</span>`; return; }
   try {
     await API("PUT", "/api/admin/config", b);

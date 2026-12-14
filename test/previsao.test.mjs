@@ -42,6 +42,8 @@ test("previsão: local, previsão no horário do jogo, calendário e alerta de c
     // horário salvo pela tela de configurações
     await chamar("PUT", "/api/admin/config", { jogo_hora: "9:30" }, adm);
     assert.equal((await DB.prepare("SELECT valor FROM config WHERE chave = 'jogo_hora'").first()).valor, "09:30");
+    await chamar("PUT", "/api/admin/config", { presenca_fecha_hora: "16" }, adm);
+    assert.equal((await DB.prepare("SELECT valor FROM config WHERE chave = 'presenca_fecha_hora'").first()).valor, "16:00");
     await chamar("PUT", "/api/admin/config", { jogo_hora: "08:00" }, adm);
     // calendário
     r = await chamar("GET", "/api/agenda.ics");

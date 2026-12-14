@@ -28,7 +28,9 @@
 - Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
   atributos pesam conforme a posição principal (padrão em `PESOS_POSICAO`, ajustável nas chaves `pp_<posição>_<atributo>`,
   liga/desliga em `atributos_por_posicao`); números do ano: `num_peso_aproveitamento`/`num_peso_gols` (goleiro: `num_gol_*`);
-  a tela de Configurações agrupa as chaves (`GRUPOS_CONFIG` em app.js) — chave nova sem grupo cai em "Outras";
+  a tela de Configurações fica em `public/js/config.js` (`CFG_GRUPOS`): cada item tem tipo de controle (liga/desliga, hora,
+  + e −, %, prazo = dia antes + hora, par = divisão entre duas chaves, imp = importância 0–3), texto explicativo e `se`
+  (só aparece com outra chave ligada); chave nova sem grupo cai em "Outras". Horas são salvas como HH:MM ("16" → "16:00");
   votos de 1 a 5 viram 40 a 99; nota só conta com `votos_min` votos; nota inicial do admin (`nota_ajuste`) é só o ponto de partida.
   O sorteio usa a nota geral convertida para 1–5. Cards só para fixos e convidados marcados (`card_convidado`); aparecem para todos com `cards_publicos = 1`.
   Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.

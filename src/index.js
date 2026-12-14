@@ -1251,9 +1251,11 @@ async function adminLerConfig(env) {
   return json({ config: r.results });
 }
 async function adminSalvarConfig(env, b) {
-  const hora = v => /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(v).trim());
+  const hora = v => /^([01]?\d|2[0-3])(:[0-5]\d)?$/.test(String(v).trim());
+  // "9" → "09:00", "9:30" → "09:30"
+  const horaHHMM = v => { const [h, m = "00"] = String(v).trim().split(":"); return `${String(+h).padStart(2, "0")}:${m.padStart(2, "0")}`; };
   const itens = Object.entries(b || {}).filter(([k, v]) => !k.startsWith("fin_") && !k.startsWith("jogo_l") && v !== "" && v != null && (!isNaN(Number(v)) || k.endsWith("_hora") && hora(v)))
-    .map(([k, v]) => ({ k, v: k.endsWith("_hora") ? String(v).trim().padStart(5, "0") : String(Number(v)) }));
+    .map(([k, v]) => ({ k, v: k.endsWith("_hora") ? horaHHMM(v) : String(Number(v)) }));
   if (!itens.length) falha(400, "Nada para salvar.");
   // uma consulta só, qualquer que seja o número de chaves (limite de consultas do plano gratuito)
   await env.DB.prepare(
