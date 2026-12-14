@@ -473,3 +473,7 @@ body:not(.em-inicio) .hero-info{display:none}
 .bt-ini.ou{background:#fff6dc}
 .btn.dk{background:var(--navy);color:#fff}
 .bt-ini .tx{display:flex;flex-direction:column;gap:2px}
+.nt-linha{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tog-in{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:#cfd4dc;position:relative;cursor:pointer;flex:none;transition:background .15s}
+.tog-in::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.tog-in:checked{background:var(--verde)}.tog-in:checked::after{left:21px}

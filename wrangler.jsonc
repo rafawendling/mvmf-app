@@ -22,5 +22,7 @@
   ],
   // ADMIN_CELULARES e SEGREDO ficam em Settings > Variables and Secrets (tipo Secret),
   // para que um novo deploy não apague os valores.
+  // a cada minuto: lista aberta, lembretes, craque e envio das notificações
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }

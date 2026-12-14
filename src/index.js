@@ -1,3 +1,4 @@
+import { chavesVapid, enviarPush } from "./push.js";
 import { calcularNotas, craquesDasRodadas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
 
 /**
@@ -34,13 +35,18 @@ export const PERMISSOES = [
   ["jogadores", "Cadastro de jogadores, fotos e notas", "Administração"],
   ["config", "Regras do sorteio e configurações", "Administração"],
   ["acessos", "Acessos, perfis e registro", "Administração"],
+  ["avisos", "Enviar avisos (notificação) para o grupo", "Administração"],
 ];
 const CHAVES_PERM = new Set(PERMISSOES.map(p => p[0]));
 const PERM_VISITANTE = new Set(["estatisticas", "cards"]);
 const lerPerms = txt => { try { return JSON.parse(txt || "[]").filter(k => CHAVES_PERM.has(k)); } catch { return []; } };
 
 export default {
-  async fetch(req, env) {
+  async scheduled(evento, env, ctx) {
+    ctx.waitUntil(tarefasAgendadas(env).catch(e => console.error("agendadas", e)));
+  },
+  async fetch(req, env, ctx) {
+    env.__ctx = ctx;  // para enviar notificações depois de responder
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     try {
@@ -130,7 +136,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -154,6 +160,16 @@ async function rotear(req, env, url) {
     const u = await exigir(req, env, "presenca_confirmar", "presenca_gerenciar");
     if (m === "GET") return verPresenca(env, u, url.searchParams.get("data"));
     if (m === "PUT") return confirmarPresenca(env, u, await corpo(req));
+  }
+  if (seg[1] === "push") {
+    const u = await usuarioDaSessao(req, env);
+    if (!u) falha(401, "Entre no app para continuar.");
+    if (m === "GET" && seg[2] === "chave") return json({ publica: (await chavesVapid(env)).publica });
+    if (m === "POST" && seg[2] === "inscrever") return pushInscrever(env, u, await corpo(req), url.origin, req.headers.get("user-agent"));
+    if (m === "POST" && seg[2] === "sair") return pushSair(env, u, await corpo(req));
+    if (m === "GET" && seg[2] === "prefs") return pushPrefs(env, u);
+    if (m === "PUT" && seg[2] === "prefs") return pushSalvarPrefs(env, u, await corpo(req));
+    if (m === "POST" && seg[2] === "teste") return pushTeste(env, u);
   }
   if (seg[1] === "minha" && seg[2] === "foto") {
     const u = await exigir(req, env, "foto_propria");
@@ -190,6 +206,7 @@ async function rotear(req, env, url) {
       const b = await req.clone().json().catch(() => ({}));
       if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
     }
+    if (rec === "avisos" && m === "POST") return adminAviso(env, adm, await corpo(req));
     if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
@@ -462,14 +479,14 @@ async function confirmarPresenca(env, u, b) {
   if (b.vai && sit === "fechada") falha(400, "A lista já fechou. Fale com o organizador.");
   const eu = await env.DB.prepare("SELECT pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(u.id).first();
   const noGol = !!b.no_gol && (eu.pos_principal === "Goleiro" || !!eu.joga_no_gol);
-  await gravarPresenca(env, R.data, u.id, !!b.vai, noGol, u.id);
+  await comAvisoDaFila(env, R.data, u.id, () => gravarPresenca(env, R.data, u.id, !!b.vai, noGol, u.id));
   return verPresenca(env, u, R.data);
 }
 async function adminMarcarPresenca(env, adm, data, b) {
   dataValida(data);
   const j = await env.DB.prepare("SELECT id, pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(+b.jogador_id).first();
   if (!j) falha(404, "Jogador não encontrado.");
-  await gravarPresenca(env, data, j.id, b.vai === null || b.vai === undefined ? null : !!b.vai, !!b.no_gol, adm.id);
+  await comAvisoDaFila(env, data, j.id, () => gravarPresenca(env, data, j.id, b.vai === null || b.vai === undefined ? null : !!b.vai, !!b.no_gol, adm.id));
   return verPresenca(env, adm, data);
 }
 async function adminSalvarLista(env, data, b) {
@@ -486,6 +503,153 @@ async function adminSalvarLista(env, data, b) {
     ).bind(data, vl, vg, iso(b.abre_em), iso(b.prioridade_ate), iso(b.fecha_em), String(b.obs || "").slice(0, 200) || null).run();
   }
   return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ notificações (Web Push) */
+export const TIPOS_NOTIF = [
+  ["lista_aberta", "Lista de presença aberta", true], ["lembrete_presenca", "Lembrete se eu não responder a lista", true],
+  ["fila", "Entrei na lista (saí da fila)", true], ["times", "Times publicados", true], ["votacao", "Votação aberta", true],
+  ["lembrete_voto", "Lembrete de votar antes de fechar", true], ["craque", "Craque e resumo da rodada", true],
+  ["atributos", "Avaliação de atributos aberta", false], ["avisos", "Avisos do organizador", true],
+];
+const dataCurta = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+const prefAtiva = (prefs, tipo) => { const p = JSON.parse(prefs || "{}"); return tipo in p ? !!p[tipo] : TIPOS_NOTIF.find(t => t[0] === tipo)?.[2] ?? true; };
+/** Põe a mensagem na fila para os aparelhos de quem quer receber esse tipo (ids = null → todos com acesso). */
+async function notificar(env, ids, tipo, msg, chave) {
+  const ligado = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_notificacoes'").first();
+  if (Number(ligado?.valor ?? 0) !== 1) return 0;
+  if (chave) {
+    const r = await env.DB.prepare("INSERT OR IGNORE INTO notif_enviadas (chave, quando) VALUES (?, ?)").bind(chave, agora()).run();
+    if (!r.meta.changes) return 0;
+  }
+  const alvos = await env.DB.prepare(
+    `SELECT i.id, i.jogador_id, p.prefs FROM push_inscricoes i JOIN acessos a ON a.jogador_id = i.jogador_id AND a.status = 'aprovado'
+       LEFT JOIN notif_prefs p ON p.jogador_id = i.jogador_id
+      WHERE ?1 IS NULL OR i.jogador_id IN (SELECT value FROM json_each(?1))`
+  ).bind(ids ? JSON.stringify(ids) : null).all();
+  const insc = alvos.results.filter(x => prefAtiva(x.prefs, tipo)).map(x => x.id);
+  if (!insc.length) return 0;
+  await env.DB.prepare("INSERT INTO notif_fila (inscricao_id, mensagem, criado_em) SELECT value, ?1, ?2 FROM json_each(?3)")
+    .bind(JSON.stringify({ ...msg, tipo }), agora(), JSON.stringify(insc)).run();
+  env.__ctx?.waitUntil?.(processarFila(env, 8).catch(e => console.error("push", e)));
+  return insc.length;
+}
+/** Envia o que está na fila (poucos por vez, por causa do limite de CPU do plano gratuito). */
+async function processarFila(env, max = 10) {
+  const r = await env.DB.prepare(
+    `SELECT f.id, f.mensagem, f.tentativas, i.id AS insc, i.endpoint, i.p256dh, i.auth FROM notif_fila f
+       JOIN push_inscricoes i ON i.id = f.inscricao_id ORDER BY f.id LIMIT ?`).bind(max).all();
+  if (!r.results.length) return 0;
+  // tira da fila antes de enviar, para dois envios ao mesmo tempo não repetirem a mensagem
+  await env.DB.prepare("DELETE FROM notif_fila WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(r.results.map(x => x.id))).run();
+  const chaves = await chavesVapid(env);
+  const url = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'app_url'").first();
+  const contato = url?.valor || "https://mvmf-app.workers.dev";
+  const ok = [], mortas = [], repetir = [];
+  for (const x of r.results) {
+    let st = 0;
+    try { st = await enviarPush(x, JSON.parse(x.mensagem), chaves, contato); } catch (e) { console.error("push", e); }
+    if (st >= 200 && st < 300) ok.push(x.insc);
+    else if (st === 404 || st === 410) mortas.push(x.insc);
+    else if (x.tentativas < 3) repetir.push(x);
+  }
+  const st = [];
+  if (ok.length) st.push(env.DB.prepare("UPDATE push_inscricoes SET ultimo_ok = ? WHERE id IN (SELECT value FROM json_each(?))").bind(agora(), JSON.stringify(ok)));
+  if (mortas.length) st.push(env.DB.prepare("DELETE FROM push_inscricoes WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(mortas)));
+  for (const x of repetir) st.push(env.DB.prepare("INSERT INTO notif_fila (inscricao_id, mensagem, criado_em, tentativas) VALUES (?, ?, ?, ?)").bind(x.insc, x.mensagem, agora(), x.tentativas + 1));
+  if (st.length) await env.DB.batch(st);
+  return r.results.length;
+}
+/** Roda a cada minuto (cron): lista aberta, lembretes, craque e o envio da fila. */
+async function tarefasAgendadas(env) {
+  const cfg = await lerConfigTexto(env);
+  if (num(cfg.modulo_notificacoes, 0) === 1) {
+    const t = agora();
+    if (num(cfg.modulo_presenca, 0) === 1) {
+      const { R, pres } = await dadosLista(env, null);
+      if (situacaoLista(R, t) === "aberta") {
+        await notificar(env, null, "lista_aberta", { titulo: `✋ Lista de ${dataCurta(R.data)} aberta`, corpo: "Confirme se você vai jogar.", url: "/#presenca" }, "lista:" + R.data);
+        const h = num(cfg.notif_lembrete_presenca_horas, 26);
+        if (Date.now() >= Date.parse(R.fecha_em) - h * 3600000) {
+          const responderam = new Set(pres.map(x => x.jogador_id));
+          const fixos = await env.DB.prepare("SELECT id FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo'").all();
+          await notificar(env, fixos.results.map(x => x.id).filter(id => !responderam.has(id)), "lembrete_presenca",
+            { titulo: "✋ Você ainda não respondeu a lista", corpo: `Jogo de ${dataCurta(R.data)}. A lista fecha ${new Date(R.fecha_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", hour: "2-digit", minute: "2-digit" })}.`, url: "/#presenca" },
+            "lembrete-lista:" + R.data);
+        }
+      }
+    }
+    const hv = num(cfg.notif_lembrete_voto_horas, 12);
+    const limite = new Date(Date.now() + hv * 3600000).toISOString(), ontem = new Date(Date.now() - 86400000).toISOString();
+    const [abertas, fechadas] = await env.DB.batch([
+      env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'finalizado' AND votacao_ate > ?1 AND votacao_ate <= ?2").bind(t, limite),
+      env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'finalizado' AND votacao_ate <= ?1 AND votacao_ate > ?2").bind(t, ontem),
+    ]);
+    for (const g of abertas.results) {
+      const falta = await env.DB.prepare(
+        `SELECT p.jogador_id FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id
+          WHERE p.jogo_id = ?1 AND j.tipo = 'Fixo' AND NOT EXISTS (SELECT 1 FROM votos v WHERE v.jogo_id = ?1 AND v.votante_id = p.jogador_id)`).bind(g.id).all();
+      await notificar(env, falta.results.map(x => x.jogador_id), "lembrete_voto",
+        { titulo: "🗳️ Falta o seu voto", corpo: `A votação do jogo de ${dataCurta(g.data)} fecha em breve.`, url: "/#votar" }, "lembrete-voto:" + g.id);
+    }
+    for (const g of fechadas.results)
+      await notificar(env, null, "craque", { titulo: `⭐ Saiu o craque da rodada de ${dataCurta(g.data)}`, corpo: "Veja o card e as notas do jogo.", url: "/#cards" }, "craque:" + g.id);
+  }
+  await processarFila(env, 10);
+}
+/* avisa quem saiu da fila e entrou na lista por causa desta mudança */
+async function comAvisoDaFila(env, data, quemMudou, mudar) {
+  const confirmados = async () => { const { L } = await dadosLista(env, data); return new Set([...L.linha, ...L.goleiros].map(x => x.id)); };
+  const antes = await confirmados();
+  await mudar();
+  const depois = await confirmados();
+  const entraram = [...depois].filter(id => !antes.has(id) && id !== quemMudou);
+  if (entraram.length) await notificar(env, entraram, "fila", { titulo: "🎉 Abriu vaga!", corpo: `Você saiu da fila e está na lista do jogo de ${dataCurta(data)}.`, url: "/#presenca" });
+}
+async function pushInscrever(env, u, b, origem, ua) {
+  const e = String(b.endpoint || ""), k = b.keys || {};
+  if (!/^https:\/\//.test(e) || !k.p256dh || !k.auth) falha(400, "Inscrição inválida.");
+  const aparelho = /iPhone|iPad/.test(ua || "") ? "iPhone" : /Android/.test(ua || "") ? "Android" : "Computador";
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO push_inscricoes (jogador_id, endpoint, p256dh, auth, aparelho, criado_em) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT(endpoint) DO UPDATE SET jogador_id = ?1, p256dh = ?3, auth = ?4, aparelho = ?5`).bind(u.id, e, k.p256dh, k.auth, aparelho, agora()),
+    env.DB.prepare("INSERT INTO config (chave, valor, descricao) VALUES ('app_url', ?1, 'Endereço do app (contato das notificações)') ON CONFLICT(chave) DO UPDATE SET valor = ?1").bind(origem),
+  ]);
+  return json({ ok: true });
+}
+async function pushSair(env, u, b) {
+  await env.DB.prepare("DELETE FROM push_inscricoes WHERE endpoint = ? AND jogador_id = ?").bind(String(b.endpoint || ""), u.id).run();
+  return json({ ok: true });
+}
+async function pushPrefs(env, u) {
+  const [p, n, cfg] = await env.DB.batch([
+    env.DB.prepare("SELECT prefs FROM notif_prefs WHERE jogador_id = ?").bind(u.id),
+    env.DB.prepare("SELECT aparelho FROM push_inscricoes WHERE jogador_id = ?").bind(u.id),
+    env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_notificacoes'"),
+  ]);
+  const prefs = p.results[0]?.prefs;
+  return json({ modulo: Number(cfg.results[0]?.valor ?? 0) === 1, aparelhos: n.results.map(x => x.aparelho),
+    tipos: TIPOS_NOTIF.map(([k, t]) => ({ k, t, on: prefAtiva(prefs, k) })) });
+}
+async function pushSalvarPrefs(env, u, b) {
+  const p = Object.fromEntries(TIPOS_NOTIF.filter(([k]) => k in (b || {})).map(([k]) => [k, !!b[k]]));
+  await env.DB.prepare("INSERT INTO notif_prefs (jogador_id, prefs) VALUES (?1, ?2) ON CONFLICT(jogador_id) DO UPDATE SET prefs = ?2").bind(u.id, JSON.stringify(p)).run();
+  return json({ ok: true });
+}
+async function pushTeste(env, u) {
+  const insc = await env.DB.prepare("SELECT id FROM push_inscricoes WHERE jogador_id = ?").bind(u.id).all();
+  if (!insc.results.length) falha(400, "Este celular ainda não ativou as notificações.");
+  await env.DB.prepare("INSERT INTO notif_fila (inscricao_id, mensagem, criado_em) SELECT value, ?1, ?2 FROM json_each(?3)")
+    .bind(JSON.stringify({ titulo: "🔔 Teste do MVMF", corpo: "As notificações estão funcionando neste celular.", url: "/" }), agora(), JSON.stringify(insc.results.map(x => x.id))).run();
+  const n = await processarFila(env, 8);
+  return json({ ok: true, enviados: n });
+}
+async function adminAviso(env, adm, b) {
+  const titulo = String(b.titulo || "").trim().slice(0, 60), corpoTxt = String(b.corpo || "").trim().slice(0, 240);
+  if (!titulo && !corpoTxt) falha(400, "Escreva o aviso.");
+  const n = await notificar(env, null, "avisos", { titulo: "📣 " + (titulo || "Aviso do MVMF"), corpo: corpoTxt, url: "/" });
+  await logar(env, adm.id, "aviso");
+  return json({ ok: true, aparelhos: n });
 }
 
 /* ------------------------------------------------------------------ admin: perfis de acesso */
@@ -652,6 +816,12 @@ async function adminSalvarJogo(env, data, b) {
     ).bind(data, JSON.stringify(parts)),
   ]);
   if (status === "finalizado") await abrirVotacaoAuto(env, data);
+  if (status === "escalado") {
+    const r = await env.DB.prepare("SELECT p.jogador_id, p.time FROM participacoes p JOIN jogos g ON g.id = p.jogo_id WHERE g.data = ?").bind(data).all();
+    const ids = t => r.results.filter(p => p.time === t).map(p => p.jogador_id);
+    for (const t of ["Azul", "Verde"]) await notificar(env, ids(t), "times",
+      { titulo: `⚽ Times de ${dataCurta(data)} publicados`, corpo: `Você está no ${t === "Azul" ? "🔵 Azul" : "🟢 Verde"}. Toque para ver os times.`, url: "/#hoje" });
+  }
   const placar = t => parts.filter(x => x.time === t).reduce((s, x) => s + x.gols, 0) + parts.filter(x => x.time !== t).reduce((s, x) => s + x.gc, 0);
   return json({ ok: true, status, jogadores: parts.length, azul: placar("Azul"), verde: placar("Verde") });
 }
@@ -847,7 +1017,15 @@ async function abrirVotacaoAuto(env, data) {
   const limite = new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10);
   if (data < limite) return; // jogo antigo lançado agora: não abre sozinho
   const ate = new Date(Date.now() + (cfg.votacao_prazo_horas || 48) * 3600000).toISOString();
-  await env.DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE data = ? AND votacao_ate IS NULL").bind(ate, data).run();
+  const r = await env.DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE data = ? AND votacao_ate IS NULL").bind(ate, data).run();
+  if (r.meta.changes) await avisarVotacao(env, data);
+}
+async function avisarVotacao(env, data) {
+  const r = await env.DB.prepare(
+    `SELECT p.jogador_id FROM participacoes p JOIN jogos g ON g.id = p.jogo_id JOIN jogadores j ON j.id = p.jogador_id
+      WHERE g.data = ? AND j.tipo = 'Fixo'`).bind(data).all();
+  await notificar(env, r.results.map(x => x.jogador_id), "votacao",
+    { titulo: `🗳️ Votação do jogo de ${dataCurta(data)} aberta`, corpo: "Dê suas notas de 1 a 5 para quem jogou. É anônimo.", url: "/#votar" }, "votacao:" + data);
 }
 
 async function minhaVotacao(env, u) {
@@ -980,6 +1158,7 @@ async function adminAcaoVotacao(env, jogoId, acao) {
   else falha(404, "Ação desconhecida.");
   const r = await env.DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE id = ? AND status = 'finalizado'").bind(ate, jogoId).run();
   if (!r.meta.changes) falha(404, "Jogo finalizado não encontrado.");
+  if (acao === "abrir") { const g = await env.DB.prepare("SELECT data FROM jogos WHERE id = ?").bind(jogoId).first(); await avisarVotacao(env, g.data); }
   return json({ ok: true, votacao_ate: ate });
 }
 
@@ -1010,6 +1189,7 @@ async function adminAbrirCiclo(env, b) {
     env.DB.prepare("UPDATE ciclos_atributos SET status = 'fechado' WHERE status = 'aberto'"),
     env.DB.prepare("INSERT INTO ciclos_atributos (inicio, fim, status) VALUES (?, ?, 'aberto')").bind(agora(), fim),
   ]);
+  await avisarAtributos(env);
   return json({ ok: true, fim });
 }
 async function adminEncerrarCiclo(env, id) {
@@ -1043,5 +1223,10 @@ async function adminReabrirCiclo(env, id, b) {
     ...(foto.results[0].n ? [] : fotografarCiclo(env, id)), // encerrada pelo prazo: guarda o resultado antes de reabrir
     env.DB.prepare("UPDATE ciclos_atributos SET status = 'aberto', fim = ? WHERE id = ?").bind(fim, id),
   ]);
+  await avisarAtributos(env);
   return json({ ok: true, fim });
+}
+async function avisarAtributos(env) {
+  const f = await env.DB.prepare("SELECT id FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo'").all();
+  await notificar(env, f.results.map(x => x.id), "atributos", { titulo: "🃏 Avaliação de atributos aberta", corpo: "Avalie os atributos de quem você conhece. Vira o card de cada um.", url: "/#votar" });
 }

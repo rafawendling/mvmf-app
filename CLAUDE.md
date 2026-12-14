@@ -44,5 +44,10 @@
 - Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` (ajustes de um jogo só); próximo jogo por
   `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
   confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
+- Notificações (`modulo_notificacoes`, `src/push.js`): Web Push sem dependências (RFC 8291 + VAPID); chaves VAPID geradas
+  pelo próprio Worker na tabela `chaves` (nunca no repositório). `notificar()` põe na `notif_fila` só os aparelhos de quem quer o
+  tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez
+  (`processarFila`) via `ctx.waitUntil` e pelo cron de 1 minuto (`scheduled` → `tarefasAgendadas`: lista aberta, lembretes, craque).
+  Aparelho que responde 404/410 é apagado. No iPhone só funciona com o app instalado na tela de início. Service worker: `public/sw.js`.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

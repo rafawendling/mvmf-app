@@ -96,7 +96,7 @@ function renderInicio() {
   if (podeAba("cards")) bt("🃏", "Cards", DADOS?.config?.cards_publicos ? "Cards e craque da rodada" : "Só você vê por enquanto", "abrirAba('cards')");
   // gestão (cada botão só aparece com a permissão)
   for (const [k, icone, titulo, sub] of ADMIN_BOTOES) if (abasAdmin().some(a => a[0] === k)) bt(icone, titulo, sub, `abrirAba('admin','${k}')`, "adm");
-  if (EU) bt("👤", "Minha conta", "Foto e acesso", "abrirAba('conta')");
+  if (EU) bt("👤", "Minha conta", "Foto, notificações e avisos", "abrirAba('conta')");
   $("#inicio").innerHTML = `<div class="grade-ini">${b.join("")}</div>${EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
     <button class="btn" onclick="abrirAba('entrar')">Entrar</button></div>`}`;
 }
@@ -109,7 +109,9 @@ function renderConta() {
     ${temPerm("foto_propria") ? `<div class="card"><h3>📸 Minha foto</h3><p class="note">A foto aparece no seu card. Dica: fundo liso, do peito para cima, de frente. Você ajusta o zoom e a posição vendo o card.</p>
       <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
       <button class="btn ok" onclick="ftMinha()">${EU.foto ? "Trocar foto" : "Enviar foto"}</button></div><div id="ft-editor"></div>` : ""}
+    <div id="notif-corpo"></div>
     <div class="card"><button class="btn sec" onclick="sair()">Sair do app</button></div>`;
+  renderNotificacoes();
 }
 async function ftMinha() {
   let cd = {};
@@ -622,7 +624,11 @@ async function admExcluirRegra(id) { if (confirm("Excluir esta regra?")) { await
 /* Configurações agrupadas, com uma explicação curta por grupo */
 const GRUPOS_CONFIG = [
   { t: "🧩 Módulos", d: "Liga e desliga recursos do app. Recurso desligado não aparece para ninguém.",
-    k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"]] },
+    k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"],
+        ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"]] },
+  { t: "🔔 Notificações", d: "Quando o app manda os lembretes automáticos. Cada pessoa liga ou desliga cada tipo em Minha conta.",
+    k: [["notif_lembrete_presenca_horas", "Lembrete da lista", "horas antes de a lista fechar (26 = quinta 18h para lista que fecha sexta 20h)"],
+        ["notif_lembrete_voto_horas", "Lembrete de votar", "horas antes de a votação fechar"]] },
   { t: "📅 Jogo da semana", d: "Dia e horário do jogo. Servem para a lista de presença, a previsão do tempo e o calendário.",
     k: [["jogo_dia", "Dia da semana", "", "lista", [["0", "Domingo"], ["1", "Segunda"], ["2", "Terça"], ["3", "Quarta"], ["4", "Quinta"], ["5", "Sexta"], ["6", "Sábado"]]],
         ["jogo_hora", "Horário de início", "ex.: 08:00"], ["jogo_duracao", "Duração", "em horas"]] },
