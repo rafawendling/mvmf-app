@@ -654,3 +654,8 @@ i.e,.fn-q.e{background:var(--verde)}i.s,.fn-q.s{background:#d9534f}
 .cfg-grupo[open]>summary{background:#1f4e85;color:#fff;border-radius:var(--radius) var(--radius) 0 0}
 .cfg-grupo[open]>summary .note{color:#d6e4f5}.cfg-grupo[open]>summary h3::after{color:#fff}
 .cfg-grupo[open]{box-shadow:0 0 0 2px #1f4e85,0 6px 18px rgba(20,33,61,.12)}
+.pz-nao{background:#fde8e5;border-radius:12px;padding:0 10px;margin-top:4px}
+.pz-li.nao{border-bottom-color:#f6cfc9}.pz-li.nao:last-child{border-bottom:0}
+.pz-dir{display:flex;align-items:center;gap:6px}
+.pz-mudar{border:1px solid #f0b7ad;background:#fff;color:#a03224;border-radius:8px;font:inherit;font-size:12.5px;font-weight:700;padding:4px 9px;cursor:pointer}
+.ft-prev .cd-topo,.ft-prev .cd-attrs,.ft-prev .cd-sub,.ft-prev .cd-linha,.ft-prev .cd-selo,.ft-prev .cd-rod{visibility:hidden}

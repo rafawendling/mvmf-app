@@ -526,8 +526,7 @@ function ftEditor() {
     <label class="campo"><span>Zoom</span><input type="range" id="ft-zoom" min="1" max="3" step="0.02" value="${FT.zoom}" oninput="FT.zoom=+this.value;ftDesenhar()"></label>
     <label class="campo"><span>Esquerda ↔ direita</span><input type="range" id="ft-x" min="-1" max="1" step="0.01" value="${FT.x}" oninput="FT.x=+this.value;ftDesenhar()"></label>
     <label class="campo"><span>Cima ↕ baixo</span><input type="range" id="ft-y" min="-1" max="1" step="0.01" value="${FT.y}" oninput="FT.y=+this.value;ftDesenhar()"></label>
-    <div class="form-grid"><button class="btn sec" id="ft-virar" onclick="FT.verso=!FT.verso;this.textContent=FT.verso?'↻ Ver frente':'↻ Ver verso';ftDesenhar()">↻ Ver verso</button>
-      <button class="btn sec" onclick="$('#ft-editor').innerHTML=''">Cancelar</button>
+    <div class="form-grid"><button class="btn sec" onclick="$('#ft-editor').innerHTML=''">Cancelar</button>
       ${j.foto ? `<button class="btn sec" onclick="ftExcluir()">Remover foto</button>` : ""}
       <button class="btn ok" onclick="ftSalvar()">Salvar foto</button></div><div id="ft-msg"></div></div>`;
   ftDesenhar();
@@ -545,10 +544,13 @@ function ftDesenhar() {
   g.drawImage(im, dx, dy, w, h);
   cancelAnimationFrame(ftQuadro);
   ftQuadro = requestAnimationFrame(() => {
-    const c = { ...ftCardBase(), foto: cv.toDataURL("image/jpeg", 0.8) };
+    // prévia só com a foto e o nome: sem nota, posição, atributos nem cor de faixa
+    const b = ftCardBase();
+    const c = { id: b.id, nome: b.nome, tipo: b.tipo, goleiro: b.goleiro, faixa: "padrao", overall: null, atributos: null, rodadas: [], serie: [],
+      foto: cv.toDataURL("image/jpeg", 0.8) };
     const escala = Math.min(1, (window.innerWidth - 60) / 300);
     $("#ft-prev").innerHTML = cardHTML(c, escala).replace("onclick=\"this.classList.toggle('virado')\"", "");
-    if (FT.verso) $("#ft-prev .cd").classList.add("virado");
+
   });
 }
 function ftArrastar() {

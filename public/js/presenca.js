@@ -133,7 +133,8 @@ async function renderListaOrg(msg = "") {
       ${d.goleiros.map(x => item(x, null)).join("")}${d.linha.map((x, i) => item(x, i)).join("")}
       ${!d.goleiros.length && !d.linha.length ? `<p class="note">Ninguém confirmou ainda.</p>` : ""}
       ${d.filaGol.length + d.fila.length ? `<div class="pr-tag">Fila de espera</div>${[...d.filaGol, ...d.fila].map((x, i) => item(x, i)).join("")}` : ""}
-      ${d.naoVao.length ? `<div class="pr-tag">Não vão</div><div class="pz-mk">${d.naoVao.map(x => `<button onclick="prPerguntar(${x.id})">${esc(x.nome)}</button>`).join("")}</div>` : ""}</div>
+      ${d.naoVao.length ? `<div class="pr-tag">Não vão · ${d.naoVao.length}</div><div class="pz-nao">${d.naoVao.map((x, i) => `<div class="pz-li nao"><span><i>${i + 1}</i> ${esc(x.nome)}${x.por_admin ? ' <small class="note">· pelo organizador</small>' : ""}</span>
+        <span class="pz-dir"><button class="pz-mudar" onclick="prPerguntar(${x.id})">Mudar</button><button class="x" title="Tirar da lista" onclick="prMarcar(${x.id}, null)">×</button></span></div>`).join("")}</div>` : ""}</div>
     ${outros.length ? `<details class="card cfg-grupo"><summary><h3>➕ Convidado ou outro jogador</h3><p class="note">Quem não é fixo ou não está na lista acima.</p></summary>
       <div style="padding:0 16px 8px"><div class="pz-mk">${outros.map(j => `<button onclick="prPerguntar(${j.id})">${esc(j.nome)}${j.tipo === "Convidado" ? " · conv." : ""}</button>`).join("")}</div></div></details>` : ""}
     <details class="card cfg-grupo"><summary><h3>⚙️ Vagas e prazos deste jogo</h3><p class="note">Só para ${diaJogoTxt(L.data)}. O padrão de todas as semanas fica em Configurações › Presença.</p></summary>
