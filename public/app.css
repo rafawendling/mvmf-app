@@ -620,3 +620,4 @@ i.e,.fn-q.e{background:var(--verde)}i.s,.fn-q.s{background:#d9534f}
 .chip{display:inline-block;font-size:12px;font-weight:800;padding:5px 10px;border-radius:12px;background:#eef1f6;color:#3b4252}
 .chip.g{background:var(--verde-l);color:#2b6a27}.chip.o{background:#fbefd0;color:#8a6410}
 .cd-acoes[hidden],.cd-acoes .btn[hidden]{display:none}
+.btn.ou{background:#f08a24;color:#fff;border-color:#f08a24}

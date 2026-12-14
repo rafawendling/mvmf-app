@@ -218,6 +218,7 @@ async function rotear(req, env, url) {
     if (rec === "fin") return adminFin(env, adm, m, id, acao, url, req);
     if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
+    if (rec === "listas" && m === "POST" && id && acao === "lembrar") return adminLembrarLista(env, adm, id);
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
     if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, null, await corpo(req));
     if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, +id, await corpo(req));
@@ -509,6 +510,22 @@ async function adminMarcarPresenca(env, adm, data, b) {
   if (!j) falha(404, "Jogador não encontrado.");
   await comAvisoDaFila(env, data, j.id, () => gravarPresenca(env, data, j.id, b.vai === null || b.vai === undefined ? null : !!b.vai, !!b.no_gol, adm.id));
   return verPresenca(env, adm, data);
+}
+/* lembrete manual: notificação para os fixos que ainda não responderam a lista */
+async function adminLembrarLista(env, adm, data) {
+  const { R, semResposta } = await dadosLista(env, data);
+  if (situacaoLista(R) !== "aberta") falha(409, "A lista não está aberta.");
+  if (!semResposta.length) return json({ ok: true, pessoas: 0, aparelhos: 0, semApp: [] });
+  const ids = semResposta.map(x => x.id);
+  const ins = await env.DB.prepare("SELECT DISTINCT jogador_id FROM push_inscricoes WHERE jogador_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+  const comApp = new Set(ins.results.map(x => x.jogador_id));
+  // no máximo um lembrete manual a cada 10 minutos (evita toque duplo)
+  const janela = Math.floor(Date.now() / 600000);
+  const aparelhos = await notificar(env, ids, "lembrete_presenca", { titulo: "✋ Falta você responder a lista",
+    corpo: `Jogo de ${dataCurta(R.data)}. Toque para dizer se vai. A lista fecha ${new Date(R.fecha_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", hour: "2-digit", minute: "2-digit" })}.`,
+    url: "/#presenca" }, `lembrete-manual:${R.data}:${janela}`);
+  await logar(env, adm.id, "lembrete-lista:" + R.data);
+  return json({ ok: true, pessoas: ids.length, aparelhos, semApp: semResposta.filter(x => !comApp.has(x.id)).map(x => x.nome) });
 }
 async function adminSalvarLista(env, data, b) {
   dataValida(data);

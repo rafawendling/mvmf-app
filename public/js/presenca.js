@@ -126,7 +126,9 @@ async function renderListaOrg(msg = "") {
       <div class="pr-cont"><div><b>${d.linha.length}/${L.vagas_linha}</b><span>LINHA</span></div><div><b>${d.goleiros.length}/${L.vagas_gol}</b><span>GOLEIROS</span></div>
       <div><b>${d.fila.length + d.filaGol.length}</b><span>FILA</span></div></div></div>
     ${d.semResposta.length ? `<div class="card"><h3>Faltam responder · ${d.semResposta.length}</h3><p class="note">Toque para marcar quem avisou por fora do app</p>
-      <div class="pz-mk">${d.semResposta.map(x => `<button onclick="prPerguntar(${x.id})">${esc(x.nome)}</button>`).join("")}</div></div>` : ""}
+      <div class="pz-mk">${d.semResposta.map(x => `<button onclick="prPerguntar(${x.id})">${esc(x.nome)}</button>`).join("")}</div>
+      ${L.situacao === "aberta" ? `<button class="btn ou pz-larg" onclick="prLembrar(this)">🔔 Lembrar quem não respondeu (${d.semResposta.length})</button>
+        <div id="pz-lembrete"></div>` : ""}</div>` : ""}
     <div class="card"><h3>Confirmados</h3>
       ${d.goleiros.map(x => item(x, null)).join("")}${d.linha.map((x, i) => item(x, i)).join("")}
       ${!d.goleiros.length && !d.linha.length ? `<p class="note">Ninguém confirmou ainda.</p>` : ""}
@@ -146,6 +148,20 @@ async function renderListaOrg(msg = "") {
     <div class="pz-barra"><button class="btn sec" onclick="prWhats()">📋 WhatsApp</button>
       ${temPerm("sorteio") ? `<button class="btn dk" onclick="SR.usarListaAoAbrir=true;abrirAba('admin','sorteio')">🎲 Sortear</button>` : ""}</div>
     <div id="pz-sheet"></div>`;
+}
+async function prLembrar(bt) {
+  const n = PR.dados.semResposta.length;
+  if (!confirm(`Enviar um lembrete para os ${n} que ainda não responderam?`)) return;
+  bt.disabled = true;
+  try {
+    const r = await API("POST", `/api/admin/listas/${PR.dados.lista.data}/lembrar`, {});
+    const L = PR.dados.lista;
+    const zap = `✋ *Lista de ${diaJogoTxt(L.data, L.hora)}*\nAinda não responderam: ${r.semApp.join(", ")}\n\n👉 Confirme no app: ${location.origin}/#presenca`;
+    $("#pz-lembrete").innerHTML = `<div class="msg ok">Lembrete enviado para ${r.aparelhos} celular${r.aparelhos === 1 ? "" : "es"}.</div>
+      ${r.semApp.length ? `<p class="note"><b>Sem notificação ativada (${r.semApp.length}):</b> ${esc(r.semApp.join(", "))}. Para esses, mande pelo WhatsApp.</p>
+        <button class="btn sec pz-larg" onclick='copiarTexto(${JSON.stringify(zap).replace(/'/g, "&#39;")})'>📋 Copiar lembrete para o WhatsApp</button>` : ""}`;
+  } catch (e) { $("#pz-lembrete").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  bt.disabled = false;
 }
 function prPerguntar(id) {
   const j = (PR.jogadores || []).find(x => x.id === id) || PR.dados.semResposta.find(x => x.id === id) || PR.dados.naoVao.find(x => x.id === id) || { nome: "" };

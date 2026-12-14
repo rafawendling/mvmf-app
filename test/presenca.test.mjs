@@ -61,6 +61,11 @@ test("presença pela API: confirmar, desistir, organizador marca e o sorteio rec
   // quem organiza vê quem falta responder (com id, para marcar com um toque)
   r = await chamar("GET", "/api/presenca?data=" + data, null, adm);
   assert.ok(r.corpo.semResposta.length > 0 && r.corpo.semResposta[0].id && r.corpo.faltam === r.corpo.semResposta.length);
+  // lembrete manual para quem não respondeu: sem celular cadastrado, todos aparecem como "sem notificação"
+  let lb = await chamar("POST", `/api/admin/listas/${data}/lembrar`, {}, adm);
+  assert.equal(lb.status, 200, JSON.stringify(lb.corpo));
+  assert.equal(lb.corpo.pessoas, r.corpo.semResposta.length);
+  assert.equal(lb.corpo.semApp.length, r.corpo.semResposta.length);
   // jogador comum não vê "não vão" nem "faltam responder", só a contagem
   await chamar("PUT", "/api/admin/jogadores/" + id("Yuri"), { ...jogadores.find(j => j.nome === "Yuri"), celular: "51988887777" }, adm);
   await chamar("POST", "/api/auth/criar-pin", { celular: "51988887777", pin: "1111" });
@@ -72,6 +77,8 @@ test("presença pela API: confirmar, desistir, organizador marca e o sorteio rec
   assert.equal(r.corpo.gerenciar, false);
   // fechar agora: ninguém confirma mais
   await chamar("PUT", "/api/admin/listas/" + data, { fecharAgora: true }, adm);
+  assert.equal((await chamar("POST", `/api/admin/listas/${data}/lembrar`, {}, adm)).status, 409, "lista fechada não lembra");
+  assert.equal((await chamar("POST", `/api/admin/listas/${data}/lembrar`, {}, yuri)).status, 403, "jogador não manda lembrete");
   r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
   assert.equal(r.status, 400);
   // lista fechada pelos prazos: não confirma mais
