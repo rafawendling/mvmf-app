@@ -217,15 +217,21 @@ const ADMIN_BOTOES = [["sorteio", "🎲", "Sorteio", "Sortear e publicar os time
   ["votacoes", "🗳️", "Votações", "Rodadas, atributos e cards"], ["jogadores", "👥", "Jogadores", "Cadastro, fotos e notas"],
   ["acessos", "🔐", "Acessos e perfis", "Aprovar e dar permissões"], ["config", "⚙️", "Configurações", "Regras e ajustes"]];
 const abasAdmin = () => ABAS_ADMIN.filter(a => temPerm(a[2]));
+/* cada botão da tela inicial abre só as abas do seu assunto (mesma divisão da tela inicial) */
+const GRUPOS_ADMIN = [["Sorteio", ["sorteio", "regras"]], ["Lançar jogo", ["lancar"]], ["Votações", ["votacoes"]],
+  ["Jogadores", ["jogadores", "fotos", "notas"]], ["Acessos e perfis", ["acessos", "perfis", "log"]], ["Configurações", ["config", "regras"]]];
 async function renderAdmin(aba) {
   const abas = abasAdmin();
   if (aba) ADM.aba = aba;
   if (!abas.some(a => a[0] === ADM.aba)) ADM.aba = abas[0]?.[0];
   let pend = 0;
   if (temPerm("acessos")) try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
-  const sub = abas.map(([k, t]) => [k, t + (k === "acessos" && pend ? `<span class="cnt">${pend}</span>` : "")]);
-  $("#admin").innerHTML = `<h2>Administração</h2>
-    <div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>
+  // fica no grupo atual se ele tiver a aba (ex.: Regras do sorteio aberta a partir de Configurações)
+  if (!ADM.grupo || !ADM.grupo[1].includes(ADM.aba)) ADM.grupo = GRUPOS_ADMIN.find(g => g[1].includes(ADM.aba));
+  const grupo = ADM.grupo || ["Administração", abas.map(a => a[0])];
+  const sub = abas.filter(([k]) => grupo[1].includes(k)).map(([k, t]) => [k, t + (k === "acessos" && pend ? `<span class="cnt">${pend}</span>` : "")]);
+  $("#admin").innerHTML = `<h2>${grupo[0]}</h2>
+    ${sub.length > 1 ? `<div class="subtabs">${sub.map(([k, t]) => `<button class="${ADM.aba === k ? "on" : ""}" onclick="renderAdmin('${k}')">${t}</button>`).join("")}</div>` : ""}
     <div id="adm-corpo"><div class="note">Carregando…</div></div>`;
   const c = $("#adm-corpo");
   try {

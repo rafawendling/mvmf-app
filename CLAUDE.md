@@ -49,7 +49,8 @@
   Quem organiza usa a aba `lista` (`renderListaOrg`): abrir/fechar agora (`abrirAgora`/`fecharAgora`), faltam responder
   com um toque, lembrete manual (`/api/admin/listas/:data/lembrar`, notifica quem não respondeu e lista quem está sem
   notificação para mandar no WhatsApp), vagas e prazos, WhatsApp e Sortear. Tela inicial em seções (Organização, Agora, Estatísticas, Meu,
-  Administração); as 5 estatísticas viram um botão só com abas (`ABAS_STATS`, `#abas-stats`).
+  Administração); as 5 estatísticas viram um botão só com abas (`ABAS_STATS`, `#abas-stats`). Cada botão de
+  administração abre só as abas do seu assunto (`GRUPOS_ADMIN` em app.js), com o nome dele no título.
 - Notificações (`modulo_notificacoes`, `src/push.js`): Web Push sem dependências (RFC 8291 + VAPID); chaves VAPID geradas
   pelo próprio Worker na tabela `chaves` (nunca no repositório). `notificar()` põe na `notif_fila` só os aparelhos de quem quer o
   tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez
