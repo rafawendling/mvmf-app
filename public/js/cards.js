@@ -78,7 +78,6 @@ function frenteCard(c) {
     ${fotoHTML(c, "cd-foto")}
     <div class="cd-topo"><div class="cd-ovr">${c.overall ?? "–"}</div><div class="cd-pos">${ABREV_POS[c.pos1] || "—"}</div></div>
     <img class="cd-esc" src="/escudo.png" alt="">
-    ${c.craque && !cr ? `<div class="cd-craque">⭐ Craque da rodada</div>` : ""}
     ${cr ? `<div class="cd-selo">★ CRAQUE DA RODADA · ${dm(cr.data)} ★</div>` : c.faixa === "destaque" ? `<div class="cd-selo">★ DESTAQUE ★</div>` : ""}
     ${nomeCardHTML(c.nome)}
     <div class="cd-sub">${cr ? `<b>NOTA ${n1c(cr.media)}</b>${cr.gols ? ` · ${cr.gols} GO${cr.gols > 1 ? "LS" : "L"}` : ""} · ${cr.time.toUpperCase()} ${cr.placar}` : esc(pos || "POSIÇÃO A DEFINIR")}</div>
@@ -156,12 +155,28 @@ function abrirCard(id) {
   const partes = c.partes ? `<div class="cd-partes">Nota geral ${c.overall ?? "–"} = votação ${c.partes.votacao ?? "–"}
     (atributos ${c.partes.atributos ?? "–"} · rodadas ${c.partes.rodadas ?? "–"} · inicial ${c.partes.inicial ?? "–"}) e números ${c.partes.numeros ?? "–"}
     ${c.votantesAtributos ? ` · ${c.votantesAtributos} avaliaram os atributos` : ""}<br><small>Só o administrador vê este detalhe.</small></div>` : "";
+  // última vez que foi craque da rodada: botão para ver o card de craque (em vez de um selo por cima da foto)
+  const cr = (CARDS.dados.craques || []).filter(x => x.jogador_id === id).sort((a, b) => b.data.localeCompare(a.data))[0];
   const m = document.createElement("div");
   m.className = "cd-modal";
-  m.innerHTML = `<div class="cd-fundo" onclick="this.parentNode.remove()"></div><div class="cd-caixa">${cardHTML(c, escala)}
-    <div class="cd-acoes"><button class="btn sec peq" onclick="this.closest('.cd-modal').querySelector('.cd').classList.toggle('virado')">↻ Virar</button>
-    <button class="btn sec peq" onclick="this.closest('.cd-modal').remove()">Fechar</button></div>${partes}</div>`;
+  m.innerHTML = `<div class="cd-fundo" onclick="this.parentNode.remove()"></div><div class="cd-caixa"><div class="cd-vista">${cardHTML(c, escala)}</div>
+    <div class="cd-acoes"><button class="btn sec peq cd-virar" onclick="this.closest('.cd-modal').querySelector('.cd').classList.toggle('virado')">↻ Virar</button>
+    ${cr ? `<button class="btn ok peq cd-ver-cq" onclick="alternarCraque(this, ${id}, ${cr.jogo_id}, ${escala})">⭐ Card de craque</button>` : ""}
+    <button class="btn sec peq" onclick="this.closest('.cd-modal').remove()">Fechar</button></div>
+    ${cr ? `<div class="cd-acoes cd-env" hidden><button class="btn ok peq" onclick="compartilharCraque(${id}, ${cr.jogo_id})">📲 Enviar imagem</button></div>` : ""}${partes}</div>`;
   document.body.appendChild(m);
+}
+/* troca, no card ampliado, entre o card normal e o de craque da rodada */
+function alternarCraque(bt, id, jogoId, escala) {
+  const m = bt.closest(".cd-modal"), d = CARDS.dados;
+  const vendoCraque = bt.dataset.cq === "1";
+  const c = d.cards.find(x => x.id === id);
+  const cr = (d.craques || []).find(x => x.jogador_id === id && x.jogo_id === jogoId);
+  m.querySelector(".cd-vista").innerHTML = vendoCraque ? cardHTML(c, escala) : cardHTML(cardCraque(d, cr), escala);
+  bt.dataset.cq = vendoCraque ? "0" : "1";
+  bt.textContent = vendoCraque ? "⭐ Card de craque" : "🃏 Card normal";
+  m.querySelector(".cd-virar").hidden = !vendoCraque;
+  m.querySelector(".cd-env").hidden = vendoCraque;
 }
 
 /* ---------- craque da rodada ---------- */
