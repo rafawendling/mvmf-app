@@ -270,3 +270,14 @@ test("perfis de acesso: permissões por perfil e perfil visitante", async () => 
   const foto = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
   assert.equal((await chamar("PUT", "/api/minha/foto", { dados: foto }, jair.ck)).status, 200);
 });
+
+import { paredoesDasRodadas } from "../src/nota.js";
+test("paredão: goleiro com a maior nota da rodada", () => {
+  const jogos = [{ id: 1, data: "2026-12-05" }];
+  const participacoes = [{ jogo_id: 1, jogador_id: 1, time: "Azul", goleiro: 1 }, { jogo_id: 1, jogador_id: 2, time: "Verde", goleiro: 1 },
+    { jogo_id: 1, jogador_id: 3, time: "Azul", goleiro: 0 }];
+  const v = (id, ns) => ns.map(nota => ({ jogo_id: 1, avaliado_id: id, nota }));
+  const votos = [...v(1, [4, 4, 4]), ...v(2, [3, 4, 3]), ...v(3, [5, 5, 5])];
+  const r = paredoesDasRodadas({ jogos, participacoes, votos, config: {} });
+  assert.deepEqual(r.map(x => x.jogador_id), [1], "o jogador de linha com nota maior não conta");
+});

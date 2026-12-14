@@ -629,6 +629,8 @@ const GRUPOS_CONFIG = [
   { t: "🧩 Módulos", d: "Liga e desliga recursos do app. Recurso desligado não aparece para ninguém.",
     k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"],
         ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"],
+        ["modulo_destaques", "Artilheiro e paredão da rodada", "aparecem em Jogos, Destaques e na ficha", "simnao"],
+        ["modulo_recordes", "Recordes e conquistas", "quadro de recordes nos Destaques e selos na ficha", "simnao"],
         ["modulo_financeiro", "Financeiro", "mensalidades, caixa e Pix; quem vê o quê é definido nos perfis", "simnao"]] },
   { t: "🔔 Notificações", d: "Quando o app manda os lembretes automáticos. Cada pessoa liga ou desliga cada tipo em Minha conta.",
     k: [["notif_lembrete_presenca_horas", "Lembrete da lista", "horas antes de a lista fechar (26 = quinta 18h para lista que fecha sexta 20h)"],

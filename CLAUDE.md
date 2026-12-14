@@ -56,5 +56,9 @@
   `fin_lancamentos` (mensalidade, convidado com valor livre, receita, despesa paga ou em aberto; cancelar = `cancelado_em`).
   Categorias abertas em `fin_categorias`. Chaves `fin_*` ficam fora da tela de Configurações (Pix e início têm tela própria).
   Permissões: `fin_propria` (própria situação + Pix), `fin_caixa` (caixa), `fin_todos` (mensalistas/atrasados), `fin_lancar`.
+- Destaques da rodada (`modulo_destaques`): artilheiro = mais gols no jogo (empate: todos); paredão = goleiro com a maior
+  nota da rodada (`paredoesDasRodadas` em nota.js). Recordes e conquistas (`modulo_recordes`) calculados no front (`recordes`,
+  `conquistas` em estatisticas.js). Período (mês/semestre/ano/tudo, `PER`): `S` = período escolhido, `SA` = todos os jogos
+  (Jogos e conquistas usam `SA`); o mínimo de presença vale sobre os jogos do período.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

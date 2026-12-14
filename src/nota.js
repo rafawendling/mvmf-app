@@ -76,7 +76,7 @@ export function faixaDe(overall, cfg) {
  * Só conta quem recebeu pelo menos max(3, votos_min) votos.
  * @returns [{jogo_id, data, jogador_id, media, votos, time, gols, placar}] em ordem de data
  */
-export function craquesDasRodadas({ jogos, participacoes, votos, config = {} }) {
+export function craquesDasRodadas({ jogos, participacoes, votos, config = {}, soGoleiros = false }) {
   const minV = Math.max(3, Number(config.votos_min ?? 3));
   const porJogo = new Map();
   for (const v of votos || []) {
@@ -90,7 +90,7 @@ export function craquesDasRodadas({ jogos, participacoes, votos, config = {} }) 
     const g = t => ps.filter(p => p.time === t).reduce((s, p) => s + (p.gols || 0), 0) + ps.filter(p => p.time !== t).reduce((s, p) => s + (p.gols_contra || 0), 0);
     const placar = { Azul: [g("Azul"), g("Verde")], Verde: [g("Verde"), g("Azul")] };
     const medias = [];
-    for (const [id, ns] of m) if (ns.length >= minV) medias.push({ id, media: mediaVotos(ns, config), votos: ns.length });
+    for (const [id, ns] of m) if (ns.length >= minV && (!soGoleiros || ps.some(p => p.jogador_id === id && p.goleiro))) medias.push({ id, media: mediaVotos(ns, config), votos: ns.length });
     if (!medias.length) continue;
     const max = Math.max(...medias.map(x => x.media));
     for (const x of medias.filter(x => Math.abs(x.media - max) < 1e-9)) {
@@ -101,6 +101,9 @@ export function craquesDasRodadas({ jogos, participacoes, votos, config = {} }) 
   }
   return out;
 }
+
+/** Paredão da rodada: o goleiro com a maior nota da rodada (empate: todos), com o mesmo mínimo de votos do craque. */
+export const paredoesDasRodadas = d => craquesDasRodadas({ ...d, soGoleiros: true });
 
 /**
  * @param d.jogadores     [{id, nome, tipo, pos_principal, nota_ajuste}]

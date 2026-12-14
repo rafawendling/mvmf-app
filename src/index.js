@@ -1,6 +1,6 @@
 import { chavesVapid, enviarPush } from "./push.js";
 import { situacao, primeiroMesCobrado, somaMes } from "./financeiro.js";
-import { calcularNotas, craquesDasRodadas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
+import { paredoesDasRodadas, calcularNotas, craquesDasRodadas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
 
 /**
  * MVMF — Worker da Cloudflare (API + arquivos do app)
@@ -255,15 +255,19 @@ async function dadosPublicos(req, env) {
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem FROM participacoes"),
-    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos')"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes')"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
   ]);
   const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
   const craques = craquesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
     .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media }));
+  const destaques = (config.modulo_destaques ?? 1) === 1;
+  const paredoes = destaques ? paredoesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
+    .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media })) : [];
   return json({
-    jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques,
-    config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0 },
+    jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques, paredoes,
+    config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0,
+      modulo_destaques: destaques ? 1 : 0, modulo_recordes: config.modulo_recordes ?? 1 },
   });
 }
 
