@@ -49,5 +49,12 @@
   tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez
   (`processarFila`) via `ctx.waitUntil` e pelo cron de 1 minuto (`scheduled` → `tarefasAgendadas`: lista aberta, lembretes, craque).
   Aparelho que responde 404/410 é apagado. No iPhone só funciona com o app instalado na tela de início. Service worker: `public/sw.js`.
+- Financeiro (`modulo_financeiro`, cálculos em `src/financeiro.js`, tela em `public/js/financeiro.js`): situação inicial
+  (`fin_data_corte`, `fin_caixa_inicial`, `fin_saldos_iniciais`: − atraso / + crédito até o corte); o app cobra a partir do mês
+  seguinte ao corte. Mensalidade por pessoa em `fin_mensalidades` (valor/situação ativa, suspensa, encerrada a partir de um mês).
+  O total pago quita primeiro a dívida mais antiga; sobra vira crédito; mês só atrasa depois do último dia. Lançamentos em
+  `fin_lancamentos` (mensalidade, convidado com valor livre, receita, despesa paga ou em aberto; cancelar = `cancelado_em`).
+  Categorias abertas em `fin_categorias`. Chaves `fin_*` ficam fora da tela de Configurações (Pix e início têm tela própria).
+  Permissões: `fin_propria` (própria situação + Pix), `fin_caixa` (caixa), `fin_todos` (mensalistas/atrasados), `fin_lancar`.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

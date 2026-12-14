@@ -16,9 +16,9 @@ let EU = null;                    // quem entrou (null = visitante)
 let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
 const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
 const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
-const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "conta", "entrar", "admin"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "fin", "conta", "entrar", "admin"];
 const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
-  hoje: "Times do dia", cards: "Cards", votar: "Votar", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
+  hoje: "Times do dia", cards: "Cards", votar: "Votar", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
 /* ---------------------------------------------------------------- navegação */
 function podeAba(t) {
@@ -27,6 +27,7 @@ function podeAba(t) {
   if (t === "votar") return !!EU && temPerm("votar") && EU.tipo === "Fixo";
   if (t === "conta") return !!EU;
   if (t === "presenca") return presencaLigada();
+  if (t === "fin") return finLigado();
   if (t === "admin") return !!EU && abasAdmin().length > 0;
   return true;
 }
@@ -45,12 +46,13 @@ function abrirAba(t, sub) {
   if (t === "votar") renderVotar();
   if (t === "conta") renderConta();
   if (t === "presenca") renderPresencaApp();
+  if (t === "fin") renderFin();
 }
 
 /* ---------------------------------------------------------------- conta */
 async function carregarEu() {
   try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; PERMS = new Set(r.perms || []); } catch (e) { EU = null; PERMS = new Set(); }
-  await carregarPresenca();
+  await Promise.all([carregarPresenca(), carregarFin()]);
   atualizarSelo();
   $("#conta").innerHTML = EU
     ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b><small>${esc(EU.perfil || "")}</small></div><button class="btn-claro" onclick="sair()">Sair</button>`
@@ -93,6 +95,7 @@ function renderInicio() {
     bt("📋", "Ranking completo", "Filtros e ordenação", "abrirAba('completo')");
     bt("🧤", "Goleiros", "Ranking dos goleiros", "abrirAba('goleiros')");
   }
+  if (finLigado()) { const r = resumoFin(); bt("💰", "Financeiro", r.txt, "abrirAba('fin')", r.cls); }
   if (podeAba("cards")) bt("🃏", "Cards", DADOS?.config?.cards_publicos ? "Cards e craque da rodada" : "Só você vê por enquanto", "abrirAba('cards')");
   // gestão (cada botão só aparece com a permissão)
   for (const [k, icone, titulo, sub] of ADMIN_BOTOES) if (abasAdmin().some(a => a[0] === k)) bt(icone, titulo, sub, `abrirAba('admin','${k}')`, "adm");
@@ -625,7 +628,8 @@ async function admExcluirRegra(id) { if (confirm("Excluir esta regra?")) { await
 const GRUPOS_CONFIG = [
   { t: "🧩 Módulos", d: "Liga e desliga recursos do app. Recurso desligado não aparece para ninguém.",
     k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"],
-        ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"]] },
+        ["modulo_notificacoes", "Notificações no celular", "cada um escolhe as suas em Minha conta", "simnao"],
+        ["modulo_financeiro", "Financeiro", "mensalidades, caixa e Pix; quem vê o quê é definido nos perfis", "simnao"]] },
   { t: "🔔 Notificações", d: "Quando o app manda os lembretes automáticos. Cada pessoa liga ou desliga cada tipo em Minha conta.",
     k: [["notif_lembrete_presenca_horas", "Lembrete da lista", "horas antes de a lista fechar (26 = quinta 18h para lista que fecha sexta 20h)"],
         ["notif_lembrete_voto_horas", "Lembrete de votar", "horas antes de a votação fechar"]] },

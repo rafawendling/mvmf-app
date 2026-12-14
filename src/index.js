@@ -1,4 +1,5 @@
 import { chavesVapid, enviarPush } from "./push.js";
+import { situacao, primeiroMesCobrado, somaMes } from "./financeiro.js";
 import { calcularNotas, craquesDasRodadas, atributosDe, para5, ATRIBUTOS_LINHA, ATRIBUTOS_GOL } from "./nota.js";
 
 /**
@@ -136,7 +137,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -171,6 +172,7 @@ async function rotear(req, env, url) {
     if (m === "PUT" && seg[2] === "prefs") return pushSalvarPrefs(env, u, await corpo(req));
     if (m === "POST" && seg[2] === "teste") return pushTeste(env, u);
   }
+  if (seg[1] === "fin" && m === "GET") return finPainel(env, await exigir(req, env, "fin_propria", "fin_caixa", "fin_todos", "fin_lancar"));
   if (seg[1] === "minha" && seg[2] === "foto") {
     const u = await exigir(req, env, "foto_propria");
     if (m === "PUT") return adminSalvarFoto(env, u.id, await corpo(req));
@@ -207,6 +209,7 @@ async function rotear(req, env, url) {
       if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
     }
     if (rec === "avisos" && m === "POST") return adminAviso(env, adm, await corpo(req));
+    if (rec === "fin") return adminFin(env, adm, m, id, acao, url, req);
     if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
@@ -652,6 +655,198 @@ async function adminAviso(env, adm, b) {
   return json({ ok: true, aparelhos: n });
 }
 
+/* ------------------------------------------------------------------ financeiro */
+const FORMAS = ["Pix", "Dinheiro", "Outro"];
+const cent = v => Math.round(v * 100) / 100;
+async function finCarregar(env) {
+  const [cfg, regras, saldos, lanc, cats, jog] = await env.DB.batch([
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave LIKE 'fin\\_%' ESCAPE '\\' OR chave IN ('modulo_financeiro', 'fuso_horas')"),
+    env.DB.prepare("SELECT id, jogador_id, desde, valor, status FROM fin_mensalidades ORDER BY jogador_id, desde"),
+    env.DB.prepare("SELECT jogador_id, valor FROM fin_saldos_iniciais"),
+    env.DB.prepare("SELECT * FROM fin_lancamentos WHERE cancelado_em IS NULL ORDER BY data DESC, id DESC"),
+    env.DB.prepare("SELECT id, nome, tipo, ativo FROM fin_categorias ORDER BY tipo, nome"),
+    env.DB.prepare("SELECT id, nome, tipo, ativo FROM jogadores"),
+  ]);
+  const c = Object.fromEntries(cfg.results.map(x => [x.chave, x.valor]));
+  const local = new Date(Date.now() + num(c.fuso_horas, -3) * 3600000).toISOString();
+  const F = { c, regras: regras.results, saldos: Object.fromEntries(saldos.results.map(x => [x.jogador_id, x.valor])),
+    lanc: lanc.results, cats: cats.results, jog: Object.fromEntries(jog.results.map(j => [j.id, j])),
+    hoje: local.slice(0, 10), mesAtual: local.slice(0, 7), corte: c.fin_data_corte || "" };
+  F.primeiroMes = primeiroMesCobrado(F.corte);
+  F.catNome = Object.fromEntries(F.cats.map(x => [x.id, x.nome]));
+  return F;
+}
+function finSituacao(F, jid, extra = 0) {
+  const regras = F.regras.filter(r => r.jogador_id === jid);
+  const pago = F.lanc.filter(l => l.tipo === "mensalidade" && l.jogador_id === jid).reduce((a, l) => a + l.valor, 0) + extra;
+  return situacao({ regras, saldoInicial: Number(F.saldos[jid] || 0), pago, primeiroMes: F.primeiroMes, mesAtual: F.mesAtual });
+}
+function finMensalistas(F) {
+  const ids = new Set([...F.regras.map(r => r.jogador_id), ...Object.keys(F.saldos).map(Number)]);
+  return [...ids].filter(id => F.jog[id]).map(id => {
+    const s = finSituacao(F, id);
+    return { id, nome: F.jog[id].nome, tipo: F.jog[id].tipo, ...s, meses: s.meses.slice(-6) };
+  }).filter(x => x.statusAtual !== "encerrada" || x.emAtraso > 0 || x.doMes > 0)
+    .sort((a, b) => b.emAtraso - a.emAtraso || b.doMes - a.doMes || a.nome.localeCompare(b.nome));
+}
+function finCaixa(F, mensalistas) {
+  const entra = l => l.tipo !== "despesa", pagoD = l => l.tipo === "despesa" && l.pago;
+  const entradas = cent(F.lanc.filter(entra).reduce((a, l) => a + l.valor, 0));
+  const saidas = cent(F.lanc.filter(pagoD).reduce((a, l) => a + l.valor, 0));
+  const abertas = F.lanc.filter(l => l.tipo === "despesa" && !l.pago)
+    .map(l => ({ id: l.id, valor: l.valor, descricao: l.descricao, categoria: F.catNome[l.categoria_id] || "", vencimento: l.vencimento }));
+  const nomeCat = l => l.tipo === "mensalidade" ? "Mensalidades" : l.tipo === "convidado" ? "Convidados" : F.catNome[l.categoria_id] || "Outros";
+  const meses = []; for (let i = 11; i >= 0; i--) meses.push(somaMes(F.mesAtual, -i));
+  const porMes = meses.map(mes => {
+    const doMes = F.lanc.filter(l => l.data.slice(0, 7) === mes && (entra(l) || pagoD(l)));
+    const cats = {};
+    for (const l of doMes) { const k = (entra(l) ? "+" : "-") + nomeCat(l); cats[k] = cent((cats[k] || 0) + l.valor); }
+    return { mes, entradas: cent(doMes.filter(entra).reduce((a, l) => a + l.valor, 0)), saidas: cent(doMes.filter(pagoD).reduce((a, l) => a + l.valor, 0)),
+      categorias: Object.entries(cats).map(([k, v]) => ({ tipo: k[0] === "+" ? "receita" : "despesa", nome: k.slice(1), valor: v })).sort((a, b) => b.valor - a.valor) };
+  });
+  const ano = F.mesAtual.slice(0, 4), gastosAno = {};
+  for (const l of F.lanc) if (pagoD(l) && l.data.startsWith(ano)) gastosAno[nomeCat(l)] = cent((gastosAno[nomeCat(l)] || 0) + l.valor);
+  return {
+    saldo: cent(num(F.c.fin_caixa_inicial, 0) + entradas - saidas), inicial: num(F.c.fin_caixa_inicial, 0),
+    aReceber: cent(mensalistas.reduce((a, x) => a + x.emAtraso, 0)),
+    abertas, totalAbertas: cent(abertas.reduce((a, x) => a + x.valor, 0)), porMes,
+    gastosAno: Object.entries(gastosAno).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([nome, valor]) => ({ nome, valor })),
+  };
+}
+async function finPainel(env, u) {
+  const F = await finCarregar(env);
+  if (num(F.c.modulo_financeiro, 0) !== 1) return json({ modulo: false });
+  const r = { modulo: true, configurado: !!F.corte, corte: F.corte, mesAtual: F.mesAtual, hoje: F.hoje,
+    pix: { chave: F.c.fin_pix_chave || "", nome: F.c.fin_pix_nome || "" } };
+  if (pode(u, "fin_propria")) {
+    const tem = F.regras.some(x => x.jogador_id === u.id) || u.id in F.saldos;
+    r.eu = { mensalista: tem, situacao: tem && F.corte ? finSituacao(F, u.id) : null,
+      pagamentos: F.lanc.filter(l => l.jogador_id === u.id).slice(0, 24).map(l => ({ data: l.data, valor: l.valor, forma: l.forma, tipo: l.tipo })) };
+  }
+  if (pode(u, "fin_caixa", "fin_todos", "fin_lancar")) {
+    const ms = F.corte ? finMensalistas(F) : [];
+    if (pode(u, "fin_caixa", "fin_lancar")) r.caixa = finCaixa(F, ms);
+    if (pode(u, "fin_todos", "fin_lancar")) r.todos = ms.map(x => ({ id: x.id, nome: x.nome, emAtraso: x.emAtraso, desde: x.desde, mesesAtraso: x.mesesAtraso,
+      doMes: x.doMes, credito: x.credito, valorAtual: x.valorAtual, statusAtual: x.statusAtual, meses: x.meses }));
+  }
+  return json(r);
+}
+const dataOk = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) && !isNaN(Date.parse(d));
+const mesOk = d => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(d || ""));
+const valorOk = v => { const n = cent(Number(String(v ?? "").replace(",", "."))); return isFinite(n) ? n : NaN; };
+async function adminFin(env, adm, m, id, acao, url, req) {
+  if (m === "GET" && !id) {
+    const F = await finCarregar(env);
+    const nome = i => F.jog[i]?.nome || "";
+    return json({
+      corte: F.corte, primeiroMes: F.primeiroMes, mesAtual: F.mesAtual, hoje: F.hoje, caixaInicial: num(F.c.fin_caixa_inicial, 0),
+      pix: { chave: F.c.fin_pix_chave || "", nome: F.c.fin_pix_nome || "" }, categorias: F.cats,
+      jogadores: Object.values(F.jog).filter(j => j.ativo).map(j => ({ id: j.id, nome: j.nome, tipo: j.tipo })).sort((a, b) => a.nome.localeCompare(b.nome)),
+      regras: F.regras.map(r => ({ ...r, nome: nome(r.jogador_id) })), saldos: F.saldos,
+      lancamentos: F.lanc.slice(0, 300).map(l => ({ id: l.id, tipo: l.tipo, data: l.data, valor: l.valor, forma: l.forma, descricao: l.descricao,
+        pago: l.pago, vencimento: l.vencimento, nome: nome(l.jogador_id), categoria: F.catNome[l.categoria_id] || "", por: nome(l.por_id) })),
+    });
+  }
+  if (m === "GET" && id === "previa") {
+    const F = await finCarregar(env);
+    const jid = +url.searchParams.get("jogador"), v = valorOk(url.searchParams.get("valor"));
+    if (!F.jog[jid] || !(v > 0) || !F.corte) return json({ itens: [] });
+    const a = finSituacao(F, jid), d = finSituacao(F, jid, v);
+    const itens = [];
+    d.meses.forEach((x, i) => { const dif = cent(x.pago - a.meses[i].pago); if (dif > 0) itens.push({ mes: x.mes, valor: dif, quita: x.falta === 0, vencido: x.vencido }); });
+    d.adiantados.forEach(x => { const antes = a.adiantados.find(y => y.mes === x.mes)?.pago || 0; const dif = cent(x.pago - antes); if (dif > 0) itens.push({ mes: x.mes, valor: dif, quita: x.pago === x.valor, adianta: true }); });
+    const resto = cent(d.credito - d.adiantados.reduce((s, x) => s + x.pago, 0) - (a.credito - a.adiantados.reduce((s, x) => s + x.pago, 0)));
+    return json({ itens, resto, depois: { emAtraso: d.emAtraso, doMes: d.doMes, credito: d.credito } });
+  }
+  const b = m === "DELETE" ? {} : await corpo(req);
+  if (id === "lancamentos" && m === "POST") {
+    const tipo = b.tipo, v = valorOk(b.valor);
+    if (!["mensalidade", "convidado", "receita", "despesa"].includes(tipo)) falha(400, "Tipo inválido.");
+    if (!(v > 0)) falha(400, "Digite um valor maior que zero.");
+    if (!dataOk(b.data)) falha(400, "Data inválida.");
+    let jid = null, cat = null;
+    if (tipo === "mensalidade" || tipo === "convidado") {
+      const j = await env.DB.prepare("SELECT id FROM jogadores WHERE id = ?").bind(+b.jogador_id || 0).first();
+      if (!j) falha(400, tipo === "convidado" ? "Escolha o convidado." : "Escolha quem pagou.");
+      jid = j.id;
+    } else {
+      const c = await env.DB.prepare("SELECT id FROM fin_categorias WHERE id = ? AND tipo = ?").bind(+b.categoria_id || 0, tipo).first();
+      if (!c) falha(400, "Escolha a categoria.");
+      cat = c.id;
+    }
+    const pago = tipo === "despesa" ? (b.pago === false || b.pago === 0 ? 0 : 1) : 1;
+    if (!pago && b.vencimento && !dataOk(b.vencimento)) falha(400, "Vencimento inválido.");
+    await env.DB.prepare(`INSERT INTO fin_lancamentos (tipo, data, valor, jogador_id, categoria_id, forma, descricao, pago, vencimento, por_id, criado_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(tipo, b.data, v, jid, cat, FORMAS.includes(b.forma) ? b.forma : null,
+      b.descricao ? String(b.descricao).trim().slice(0, 120) : null, pago, !pago && b.vencimento ? b.vencimento : null, adm.id, agora()).run();
+    return json({ ok: true });
+  }
+  if (id === "lancamentos" && acao && m === "PUT") {
+    if (!dataOk(b.data)) falha(400, "Data inválida.");
+    const r = await env.DB.prepare("UPDATE fin_lancamentos SET pago = 1, data = ?, forma = COALESCE(?, forma) WHERE id = ? AND tipo = 'despesa' AND pago = 0 AND cancelado_em IS NULL")
+      .bind(b.data, FORMAS.includes(b.forma) ? b.forma : null, +acao).run();
+    if (!r.meta.changes) falha(404, "Despesa em aberto não encontrada.");
+    return json({ ok: true });
+  }
+  if (id === "lancamentos" && acao && m === "DELETE") {
+    const r = await env.DB.prepare("UPDATE fin_lancamentos SET cancelado_em = ?, cancelado_por = ? WHERE id = ? AND cancelado_em IS NULL").bind(agora(), adm.id, +acao).run();
+    if (!r.meta.changes) falha(404, "Lançamento não encontrado.");
+    await logar(env, adm.id, "fin:cancelou:" + acao);
+    return json({ ok: true });
+  }
+  if (id === "categorias" && m === "POST") {
+    const nome = String(b.nome || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!nome || !["receita", "despesa"].includes(b.tipo)) falha(400, "Digite o nome e o tipo.");
+    await env.DB.prepare("INSERT INTO fin_categorias (nome, tipo) VALUES (?, ?) ON CONFLICT(nome, tipo) DO UPDATE SET ativo = 1").bind(nome, b.tipo).run();
+    return json({ ok: true });
+  }
+  if (id === "categorias" && acao && m === "PUT") {
+    await env.DB.prepare("UPDATE fin_categorias SET ativo = ? WHERE id = ?").bind(b.ativo ? 1 : 0, +acao).run();
+    return json({ ok: true });
+  }
+  if (id === "mensalidades" && acao && m === "PUT") {
+    const j = await env.DB.prepare("SELECT id FROM jogadores WHERE id = ?").bind(+acao).first();
+    if (!j) falha(404, "Jogador não encontrado.");
+    if (!mesOk(b.desde)) falha(400, "Escolha o mês.");
+    const status = ["ativa", "suspensa", "encerrada"].includes(b.status) ? b.status : "ativa";
+    const v = status === "ativa" ? valorOk(b.valor) : 0;
+    if (status === "ativa" && !(v > 0)) falha(400, "Digite o valor da mensalidade.");
+    await env.DB.prepare("INSERT INTO fin_mensalidades (jogador_id, desde, valor, status) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(jogador_id, desde) DO UPDATE SET valor = ?3, status = ?4")
+      .bind(j.id, b.desde, v, status).run();
+    return json({ ok: true });
+  }
+  if (id === "regras" && acao && m === "DELETE") {
+    await env.DB.prepare("DELETE FROM fin_mensalidades WHERE id = ?").bind(+acao).run();
+    return json({ ok: true });
+  }
+  if (id === "pix" && m === "PUT") {
+    await env.DB.prepare(`UPDATE config SET valor = CASE chave WHEN 'fin_pix_chave' THEN ?1 ELSE ?2 END WHERE chave IN ('fin_pix_chave', 'fin_pix_nome')`)
+      .bind(String(b.chave || "").trim().slice(0, 120), String(b.nome || "").trim().slice(0, 80)).run();
+    await logar(env, adm.id, "fin:pix");
+    return json({ ok: true });
+  }
+  if (id === "inicio" && m === "PUT") {
+    if (!dataOk(b.data_corte)) falha(400, "Digite a data de corte.");
+    const caixa = valorOk(b.caixa_inicial);
+    if (isNaN(caixa)) falha(400, "Digite o saldo do caixa.");
+    const primeiro = primeiroMesCobrado(b.data_corte);
+    const lista = (b.mensalistas || []).map(x => ({ j: +x.jogador_id, v: valorOk(x.valor || 0), s: valorOk(x.saldo || 0) }))
+      .filter(x => x.j && !isNaN(x.v) && !isNaN(x.s) && x.v >= 0);
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE config SET valor = CASE chave WHEN 'fin_data_corte' THEN ?1 ELSE ?2 END WHERE chave IN ('fin_data_corte', 'fin_caixa_inicial')`).bind(b.data_corte, String(caixa)),
+      env.DB.prepare(`INSERT INTO fin_saldos_iniciais (jogador_id, valor) SELECT value->>'j', value->>'s' FROM json_each(?1)
+        WHERE value->>'s' <> 0 OR value->>'v' > 0 ON CONFLICT(jogador_id) DO UPDATE SET valor = excluded.valor`).bind(JSON.stringify(lista)),
+      env.DB.prepare(`DELETE FROM fin_saldos_iniciais WHERE jogador_id IN (SELECT value->>'j' FROM json_each(?1) WHERE value->>'s' = 0 AND value->>'v' = 0)`).bind(JSON.stringify(lista)),
+      env.DB.prepare(`INSERT INTO fin_mensalidades (jogador_id, desde, valor, status) SELECT value->>'j', ?2, value->>'v', 'ativa' FROM json_each(?1)
+        WHERE value->>'v' > 0 ON CONFLICT(jogador_id, desde) DO UPDATE SET valor = excluded.valor, status = 'ativa'`).bind(JSON.stringify(lista), primeiro),
+      env.DB.prepare(`DELETE FROM fin_mensalidades WHERE desde = ?2 AND jogador_id IN (SELECT value->>'j' FROM json_each(?1) WHERE value->>'v' = 0)`).bind(JSON.stringify(lista), primeiro),
+    ]);
+    await logar(env, adm.id, "fin:inicio");
+    return json({ ok: true, primeiroMes: primeiro });
+  }
+  falha(404, "Rota não encontrada.");
+}
+
 /* ------------------------------------------------------------------ admin: perfis de acesso */
 async function adminListarPerfis(env) {
   const r = await env.DB.prepare(
@@ -837,11 +1032,11 @@ async function adminExcluirJogo(env, data) {
 
 /* ------------------------------------------------------------------ admin: config e regras */
 async function adminLerConfig(env) {
-  const r = await env.DB.prepare("SELECT chave, valor, descricao FROM config ORDER BY chave").all();
+  const r = await env.DB.prepare("SELECT chave, valor, descricao FROM config WHERE chave NOT LIKE 'fin\\_%' ESCAPE '\\' AND chave <> 'app_url' ORDER BY chave").all();
   return json({ config: r.results });
 }
 async function adminSalvarConfig(env, b) {
-  const itens = Object.entries(b || {}).filter(([, v]) => v !== "" && v != null && !isNaN(Number(v)))
+  const itens = Object.entries(b || {}).filter(([k, v]) => !k.startsWith("fin_") && v !== "" && v != null && !isNaN(Number(v)))
     .map(([k, v]) => ({ k, v: String(Number(v)) }));
   if (!itens.length) falha(400, "Nada para salvar.");
   // uma consulta só, qualquer que seja o número de chaves (limite de consultas do plano gratuito)
