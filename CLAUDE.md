@@ -41,5 +41,8 @@
   `visitante` vale sem login (só `estatisticas`/`cards`). Rotas /api/admin checam a permissão em `PERM_ADMIN`/`PERM_ADMIN_LEITURA`.
   No front, `temPerm()` decide os botões da tela inicial (`renderInicio`) e as abas da administração (`ABAS_ADMIN`):
   botão sem permissão ou de recurso desligado não aparece. Cada um envia a própria foto em Minha conta (`/api/minha/foto`).
+- Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` (ajustes de um jogo só); próximo jogo por
+  `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
+  confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

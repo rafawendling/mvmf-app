@@ -130,7 +130,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -149,6 +149,11 @@ async function rotear(req, env, url) {
     const u = await usuarioDaSessao(req, env);
     return json(u ? { id: u.id, nome: u.nome, tipo: u.tipo, foto: u.foto, admin: u.admin, papel: u.admin ? "admin" : "jogador", perfil: u.perfil, perms: [...u.perms] }
       : { id: null, perms: [...await permsVisitante(env)] });
+  }
+  if (seg[1] === "presenca") {
+    const u = await exigir(req, env, "presenca_confirmar", "presenca_gerenciar");
+    if (m === "GET") return verPresenca(env, u, url.searchParams.get("data"));
+    if (m === "PUT") return confirmarPresenca(env, u, await corpo(req));
   }
   if (seg[1] === "minha" && seg[2] === "foto") {
     const u = await exigir(req, env, "foto_propria");
@@ -185,6 +190,8 @@ async function rotear(req, env, url) {
       const b = await req.clone().json().catch(() => ({}));
       if (Object.keys(b).some(k => k !== "cards_publicos")) falha(403, "Seu perfil não pode mudar essas configurações.");
     }
+    if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
+    if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
     if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, null, await corpo(req));
     if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, +id, await corpo(req));
@@ -356,6 +363,128 @@ async function adminAcaoAcesso(env, adm, id, acao) {
   if (["bloquear", "resetar"].includes(acao)) stmts.push(env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id));
   await env.DB.batch(stmts);
   await logar(env, id, acao);
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ presença pelo app */
+async function lerConfigTexto(env) {
+  const r = await env.DB.prepare("SELECT chave, valor FROM config").all();
+  return Object.fromEntries(r.results.map(c => [c.chave, c.valor]));
+}
+const num = (v, pad) => { const n = Number(v); return Number.isFinite(n) ? n : pad; };
+/* hora local "HH:MM" do dia (ISO) menos N dias → instante em UTC (ISO) */
+export function instanteLocal(dataIso, diasAntes, hora, fuso = -3) {
+  const [y, mo, d] = dataIso.split("-").map(Number);
+  const [h, mi] = String(hora || "00:00").split(":").map(Number);
+  return new Date(Date.UTC(y, mo - 1, d - (diasAntes || 0), (h || 0) - fuso, mi || 0)).toISOString();
+}
+/* próximo dia de jogo (que ainda não terminou), no fuso do grupo */
+export function proximaDataJogo(cfg, agoraMs = Date.now()) {
+  const fuso = num(cfg.fuso_horas, -3), dia = num(cfg.jogo_dia, 6);
+  const local = new Date(agoraMs + fuso * 3600000);
+  const alvo = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + ((dia - local.getUTCDay() + 7) % 7)));
+  let iso = alvo.toISOString().slice(0, 10);
+  const fim = new Date(instanteLocal(iso, 0, cfg.jogo_hora || "08:00", fuso)).getTime() + num(cfg.jogo_duracao, 2) * 3600000;
+  if (fim <= agoraMs) iso = new Date(alvo.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+  return iso;
+}
+function regrasDaLista(cfg, data, linha) {
+  const fuso = num(cfg.fuso_horas, -3), L = linha || {};
+  const auto = num(cfg.presenca_auto, 1) === 1;
+  return {
+    data, fuso,
+    vagas_linha: L.vagas_linha ?? num(cfg.presenca_vagas_linha, 16),
+    vagas_gol: L.vagas_gol ?? num(cfg.presenca_vagas_gol, 2),
+    abre_em: L.abre_em || (auto ? instanteLocal(data, num(cfg.presenca_abre_dias, 5), cfg.presenca_abre_hora || "12:00", fuso) : null),
+    prioridade_ate: L.prioridade_ate || instanteLocal(data, num(cfg.presenca_prioridade_dias, 2), cfg.presenca_prioridade_hora || "20:00", fuso),
+    fecha_em: L.fecha_em || instanteLocal(data, num(cfg.presenca_fecha_dias, 1), cfg.presenca_fecha_hora || "20:00", fuso),
+    inicio: instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso),
+    obs: L.obs || "",
+  };
+}
+const situacaoLista = (R, t = agora()) => !R.abre_em || t < R.abre_em ? "nao_aberta" : t < R.fecha_em ? "aberta" : t < R.inicio ? "fechada" : "encerrada";
+/* monta a lista: goleiros e linha por ordem (fixos dentro da prioridade primeiro), vagas e fila */
+export function montarLista(R, linhas) {
+  const ordem = (a, b) => a.grupo - b.grupo || a.quando.localeCompare(b.quando) || a.nome.localeCompare(b.nome);
+  const vao = linhas.filter(x => x.vai).map(x => ({ ...x, grupo: x.tipo === "Fixo" && x.quando <= R.prioridade_ate ? 0 : 1 }));
+  const gks = vao.filter(x => x.no_gol).sort(ordem), lin = vao.filter(x => !x.no_gol).sort(ordem);
+  const limpa = x => ({ id: x.jogador_id, nome: x.nome, tipo: x.tipo, pos: x.pos_principal, quando: x.quando, por_admin: !!x.por_id && x.por_id !== x.jogador_id });
+  return {
+    goleiros: gks.slice(0, R.vagas_gol).map(limpa), filaGol: gks.slice(R.vagas_gol).map(limpa),
+    linha: lin.slice(0, R.vagas_linha).map(limpa), fila: lin.slice(R.vagas_linha).map(limpa),
+    naoVao: linhas.filter(x => !x.vai).map(limpa),
+  };
+}
+async function dadosLista(env, data) {
+  const cfg = await lerConfigTexto(env);
+  if (!data) data = proximaDataJogo(cfg); else dataValida(data);
+  const [lst, pres, fixos] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM listas_presenca WHERE data = ?").bind(data),
+    env.DB.prepare(`SELECT p.jogador_id, p.vai, p.no_gol, p.quando, p.por_id, j.nome, j.tipo, j.pos_principal
+                      FROM presencas p JOIN jogadores j ON j.id = p.jogador_id WHERE p.data = ?`).bind(data),
+    env.DB.prepare("SELECT id, nome FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo' ORDER BY nome"),
+  ]);
+  const R = regrasDaLista(cfg, data, lst.results[0]);
+  const L = montarLista(R, pres.results);
+  const responderam = new Set(pres.results.map(x => x.jogador_id));
+  return { cfg, R, L, pres: pres.results, semResposta: fixos.results.filter(j => !responderam.has(j.id)).map(j => j.nome) };
+}
+async function verPresenca(env, u, data) {
+  const { cfg, R, L, pres, semResposta } = await dadosLista(env, data);
+  const minha = pres.find(x => x.jogador_id === u.id);
+  const eu = await env.DB.prepare("SELECT pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(u.id).first();
+  const pos = lista => lista.findIndex(x => x.id === u.id) + 1;
+  return json({
+    modulo: num(cfg.modulo_presenca, 1) === 1, gerenciar: pode(u, "presenca_gerenciar"),
+    lista: { ...R, situacao: situacaoLista(R), hora: cfg.jogo_hora || "08:00", duracao: num(cfg.jogo_duracao, 2) },
+    eu: { vai: minha ? !!minha.vai : null, no_gol: !!minha?.no_gol, podeGol: eu?.pos_principal === "Goleiro" || !!eu?.joga_no_gol,
+      goleiroPadrao: eu?.pos_principal === "Goleiro",
+      posicao: pos(L.linha) || pos(L.goleiros) || 0, fila: pos(L.fila) || pos(L.filaGol) || 0 },
+    ...L, semResposta,
+  });
+}
+async function gravarPresenca(env, data, jogadorId, vai, noGol, porId) {
+  if (vai === null) return env.DB.prepare("DELETE FROM presencas WHERE data = ? AND jogador_id = ?").bind(data, jogadorId).run();
+  // quem passa de "não vou" para "vou" vai para o fim da ordem; trocar só linha/gol mantém o lugar
+  return env.DB.prepare(
+    `INSERT INTO presencas (data, jogador_id, vai, no_gol, quando, por_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(data, jogador_id) DO UPDATE SET no_gol = ?4, por_id = ?6,
+       quando = CASE WHEN presencas.vai = ?3 THEN presencas.quando ELSE ?5 END, vai = ?3`
+  ).bind(data, jogadorId, vai ? 1 : 0, noGol ? 1 : 0, agora(), porId).run();
+}
+async function confirmarPresenca(env, u, b) {
+  if (!pode(u, "presenca_confirmar")) falha(403, "Seu perfil não confirma presença.");
+  const { cfg, R } = await dadosLista(env, b.data || null);
+  if (num(cfg.modulo_presenca, 1) !== 1) falha(400, "A presença pelo app está desligada.");
+  const sit = situacaoLista(R);
+  if (sit === "nao_aberta") falha(400, "A lista deste jogo ainda não abriu.");
+  if (sit === "encerrada") falha(400, "Este jogo já começou.");
+  if (b.vai && sit === "fechada") falha(400, "A lista já fechou. Fale com o organizador.");
+  const eu = await env.DB.prepare("SELECT pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(u.id).first();
+  const noGol = !!b.no_gol && (eu.pos_principal === "Goleiro" || !!eu.joga_no_gol);
+  await gravarPresenca(env, R.data, u.id, !!b.vai, noGol, u.id);
+  return verPresenca(env, u, R.data);
+}
+async function adminMarcarPresenca(env, adm, data, b) {
+  dataValida(data);
+  const j = await env.DB.prepare("SELECT id, pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(+b.jogador_id).first();
+  if (!j) falha(404, "Jogador não encontrado.");
+  await gravarPresenca(env, data, j.id, b.vai === null || b.vai === undefined ? null : !!b.vai, !!b.no_gol, adm.id);
+  return verPresenca(env, adm, data);
+}
+async function adminSalvarLista(env, data, b) {
+  dataValida(data);
+  const iso = v => v ? new Date(v).toISOString() : null;
+  if (b.abrirAgora) {
+    await env.DB.prepare("INSERT INTO listas_presenca (data, abre_em) VALUES (?1, ?2) ON CONFLICT(data) DO UPDATE SET abre_em = ?2").bind(data, agora()).run();
+  } else {
+    const vl = b.vagas_linha === "" || b.vagas_linha == null ? null : Math.max(0, Math.min(40, +b.vagas_linha | 0));
+    const vg = b.vagas_gol === "" || b.vagas_gol == null ? null : Math.max(0, Math.min(4, +b.vagas_gol | 0));
+    await env.DB.prepare(
+      `INSERT INTO listas_presenca (data, vagas_linha, vagas_gol, abre_em, prioridade_ate, fecha_em, obs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       ON CONFLICT(data) DO UPDATE SET vagas_linha = ?2, vagas_gol = ?3, abre_em = ?4, prioridade_ate = ?5, fecha_em = ?6, obs = ?7`
+    ).bind(data, vl, vg, iso(b.abre_em), iso(b.prioridade_ate), iso(b.fecha_em), String(b.obs || "").slice(0, 200) || null).run();
+  }
   return json({ ok: true });
 }
 
@@ -613,8 +742,13 @@ async function adminDadosSorteio(env, data) {
       ? Object.fromEntries(Object.entries(n.atributos).filter(([, v]) => v != null).map(([k, v]) => [k, Math.round(para5(v) * 100) / 100])) : null;
     j.nota_sorteio = n?.overall != null ? Math.round(para5(n.overall) * 100) / 100 : (j.nota_ajuste ?? null);
   }
+  let lista = null;
+  if (Number((await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_presenca'").first())?.valor ?? 0) === 1) {
+    const { L } = await dadosLista(env, dia);
+    lista = { goleiros: L.goleiros.map(x => x.id), linha: L.linha.map(x => x.id), fila: L.fila.length + L.filaGol.length };
+  }
   return json({
-    data: dia, jogadores: jog.results, anterior: ant.results, jogoNaData: atual,
+    data: dia, jogadores: jog.results, anterior: ant.results, jogoNaData: atual, lista,
     regras: regras.results.map(x => { const ids = idsDaRegra(x); return { a: ids[0], b: ids[1] ?? null, ids, regra: x.regra }; }),
     config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
   });

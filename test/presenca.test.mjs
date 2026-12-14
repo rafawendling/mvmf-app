@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker, { proximaDataJogo, instanteLocal, montarLista } from "../src/index.js";
+import { criarD1 } from "./d1-local.mjs";
+
+test("próximo jogo e prazos no fuso de Brasília", () => {
+  const cfg = { jogo_dia: 6, jogo_hora: "08:00", jogo_duracao: 2, fuso_horas: -3 };
+  // segunda 14/12/2026 → sábado 19/12
+  assert.equal(proximaDataJogo(cfg, Date.parse("2026-12-14T12:00:00Z")), "2026-12-19");
+  // sábado 19/12 às 9h (local) ainda é o jogo de hoje; às 10h30 já é o próximo
+  assert.equal(proximaDataJogo(cfg, Date.parse("2026-12-19T12:00:00Z")), "2026-12-19");
+  assert.equal(proximaDataJogo(cfg, Date.parse("2026-12-19T13:30:00Z")), "2026-12-26");
+  assert.equal(instanteLocal("2026-12-19", 1, "20:00", -3), "2026-12-18T23:00:00.000Z");
+});
+
+test("lista: prioridade dos fixos, vagas e fila", () => {
+  const R = { vagas_linha: 2, vagas_gol: 1, prioridade_ate: "2026-12-17T23:00:00.000Z" };
+  const p = (id, tipo, quando, extra = {}) => ({ jogador_id: id, nome: "J" + id, tipo, vai: 1, no_gol: 0, quando, ...extra });
+  const L = montarLista(R, [
+    p(1, "Convidado", "2026-12-14T15:00:00Z"), p(2, "Fixo", "2026-12-16T15:00:00Z"), p(3, "Fixo", "2026-12-18T10:00:00Z"),
+    p(4, "Fixo", "2026-12-15T10:00:00Z"), p(5, "Fixo", "2026-12-14T15:00:00Z", { no_gol: 1 }), p(6, "Fixo", "2026-12-15T15:00:00Z", { no_gol: 1 }),
+    p(7, "Fixo", "2026-12-14T15:00:00Z", { vai: 0 }),
+  ]);
+  assert.deepEqual(L.linha.map(x => x.id), [4, 2], "fixos dentro da prioridade vêm antes do convidado");
+  assert.deepEqual(L.fila.map(x => x.id), [1, 3], "fixo depois do prazo entra na ordem de chegada com o convidado");
+  assert.deepEqual(L.goleiros.map(x => x.id), [5]);
+  assert.deepEqual(L.filaGol.map(x => x.id), [6]);
+  assert.deepEqual(L.naoVao.map(x => x.id), [7]);
+});
+
+test("presença pela API: confirmar, desistir, organizador marca e o sorteio recebe a lista", async () => {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "t", ASSETS: { fetch: () => new Response("") } };
+  const chamar = async (m, c, d, ck = "") => {
+    const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env);
+    const sc = r.headers.get("set-cookie"); return { status: r.status, corpo: await r.json().catch(() => null), cookie: sc ? sc.split(";")[0] : null };
+  };
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres.find(j => j.nome === "Rafael").id });
+  const adm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  // lista aberta agora para a data de teste
+  const data = "2030-01-05";
+  await chamar("PUT", "/api/admin/listas/" + data, { abrirAgora: true }, adm);
+  let r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  assert.equal(r.corpo.eu.vai, true); assert.equal(r.corpo.eu.posicao, 1);
+  const { jogadores } = (await chamar("GET", "/api/admin/jogadores", null, adm)).corpo;
+  const id = n => jogadores.find(j => j.nome === n).id;
+  await chamar("PUT", "/api/admin/presenca/" + data, { jogador_id: id("Rodrigo"), vai: true, no_gol: true }, adm);
+  r = await chamar("PUT", "/api/admin/presenca/" + data, { jogador_id: id("Yuri"), vai: true }, adm);
+  assert.deepEqual(r.corpo.linha.map(x => x.nome), ["Rafael", "Yuri"]);
+  assert.deepEqual(r.corpo.goleiros.map(x => x.nome), ["Rodrigo"]);
+  // desistir
+  r = await chamar("PUT", "/api/presenca", { data, vai: false }, adm);
+  assert.deepEqual(r.corpo.linha.map(x => x.nome), ["Yuri"]);
+  assert.deepEqual(r.corpo.naoVao.map(x => x.nome), ["Rafael"]);
+  // o sorteio daquela data recebe os confirmados
+  r = await chamar("GET", "/api/admin/sorteio?data=" + data, null, adm);
+  assert.deepEqual(r.corpo.lista.linha, [id("Yuri")]);
+  assert.deepEqual(r.corpo.lista.goleiros, [id("Rodrigo")]);
+  // lista fechada: não confirma mais
+  await chamar("PUT", "/api/admin/listas/" + data, { abre_em: "2020-01-01T00:00:00Z", fecha_em: "2020-01-02T00:00:00Z" }, adm);
+  r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
+  assert.equal(r.status, 400);
+});

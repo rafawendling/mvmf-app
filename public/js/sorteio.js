@@ -52,6 +52,8 @@ const SR = (() => {
       </div>
       ${B.jogoNaData ? `<div class="msg info">Já existe ${B.jogoNaData.status === "escalado" ? "uma escalação publicada" : "um jogo finalizado"} em ${fmt(E.data)}. Publicar um novo sorteio substitui a escalação.</div>` : ""}
       <p class="note">Marque quem vai jogar. Para quem vai ficar no gol hoje, toque no 🧤. Goleiros de posição já vêm marcados.</p>
+      ${B.lista ? `<div class="msg info">Lista de presença: <b>${B.lista.linha.length}</b> na linha e <b>${B.lista.goleiros.length}</b> no gol${B.lista.fila ? ` · ${B.lista.fila} na fila` : ""}.
+        <button class="btn ok peq" onclick="SR.usarLista()">Usar a lista de presença</button></div>` : ""}
       <button class="btn sec peq" onclick="SR.marcarUltimo()">Marcar quem jogou o último jogo</button>
       <button class="btn sec peq" onclick="SR.limparPresenca()">Desmarcar todos</button>
       ${grupo("Fixos", fixos)}${grupo("Convidados", conv)}
@@ -112,6 +114,11 @@ const SR = (() => {
       </div>`;
   }
   const render = (msg) => (E.times ? renderResultado(msg) : renderPresenca(msg));
+  function aplicarLista() {
+    E.goleiros = B.lista.goleiros.filter(id => jog(id));
+    E.presentes = [...new Set([...E.goleiros, ...B.lista.linha.filter(id => jog(id))])];
+    guardar();
+  }
 
   function textoWhats() {
     const bloco = (nome, emoji) => {
@@ -127,11 +134,15 @@ const SR = (() => {
       el = container; api = apiFn;
       el.innerHTML = `<div class="note">Carregando…</div>`;
       try { E = JSON.parse(localStorage.getItem(RASCUNHO)); } catch (e) { E = null; }
-      if (!E || !E.data || E.data < hojeISO()) E = { data: proximoSabado(), presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
+      const proxima = typeof PR !== "undefined" && PR.dados?.lista?.data;
+      if (!E || !E.data || E.data < hojeISO()) E = { data: proxima || proximoSabado(), presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
       await carregar(E.data);
       E.presentes = E.presentes.filter(id => jog(id));
+      // vindo da lista de presença (ou sem ninguém marcado ainda): já traz os confirmados
+      if (B.lista && !E.times && (SR.usarListaAoAbrir || !E.presentes.length)) { SR.usarListaAoAbrir = false; aplicarLista(); }
       render();
     },
+    usarLista() { aplicarLista(); render(); },
     async mudarData(d) { E.data = d; E.times = null; guardar(); await carregar(d); render(); },
     presenca(id, on) {
       E.presentes = on ? [...new Set([...E.presentes, id])] : E.presentes.filter(x => x !== id);

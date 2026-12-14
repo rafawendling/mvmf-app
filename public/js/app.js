@@ -16,7 +16,7 @@ let EU = null;                    // quem entrou (null = visitante)
 let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
 const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
 const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
-const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "conta", "entrar", "admin"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "conta", "entrar", "admin"];
 const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
   hoje: "Times do dia", cards: "Cards", votar: "Votar", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
@@ -26,6 +26,7 @@ function podeAba(t) {
   if (t === "cards") return temPerm("cards_todos") || (temPerm("cards") && !!DADOS?.config?.cards_publicos);
   if (t === "votar") return !!EU && temPerm("votar") && EU.tipo === "Fixo";
   if (t === "conta") return !!EU;
+  if (t === "presenca") return presencaLigada();
   if (t === "admin") return !!EU && abasAdmin().length > 0;
   return true;
 }
@@ -43,11 +44,13 @@ function abrirAba(t, sub) {
   if (t === "cards") renderCards();
   if (t === "votar") renderVotar();
   if (t === "conta") renderConta();
+  if (t === "presenca") renderPresencaApp();
 }
 
 /* ---------------------------------------------------------------- conta */
 async function carregarEu() {
   try { const r = await API("GET", "/api/eu"); EU = r.id ? r : null; PERMS = new Set(r.perms || []); } catch (e) { EU = null; PERMS = new Set(); }
+  await carregarPresenca();
   atualizarSelo();
   $("#conta").innerHTML = EU
     ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b><small>${esc(EU.perfil || "")}</small></div><button class="btn-claro" onclick="sair()">Sair</button>`
@@ -70,13 +73,16 @@ function renderInicio() {
   const escalado = jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const ultimo = jogos.filter(j => j.status === "finalizado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const pl = ultimo ? placarJogo(ultimo) : null;
-  // faixa no topo: escalação publicada ou último jogo
-  $("#hero-info").innerHTML = escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
+  // faixa no topo: próximo jogo (com a lista), escalação publicada ou último jogo
+  const PL = presencaLigada() ? PR.dados.lista : null;
+  $("#hero-info").innerHTML = PL ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${diaJogoTxt(PL.data, PL.hora)}</b></div>`
+    : escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
     : ultimo ? `<div class="hi"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b></div>` : "";
   const pend = VT.pend || 0;
   const b = [];
   const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => b.push(`<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
-    <span class="i">${icone}</span><b>${titulo}</b><span class="s">${sub}</span></button>`);
+    <span class="i">${icone}</span><span class="tx"><b>${titulo}</b><span class="s">${sub}</span></span></button>`);
+  if (presencaLigada()) { const r = resumoPresenca(); bt("✋", "Presença", r.txt, "abrirAba('presenca')", "largo " + r.cls); }
   if (podeAba("votar") && (pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : "Notas da rodada e atributos", "abrirAba('votar')", "dk largo", pend);
   if (temPerm("estatisticas")) bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : "");
   if (podeAba("votar") && !(pend || VT.dados?.jogos?.length || VT.dados?.ciclo)) bt("🗳️", "Votar", "Nada aberto agora", "abrirAba('votar')");
@@ -615,6 +621,16 @@ async function admExcluirRegra(id) { if (confirm("Excluir esta regra?")) { await
 
 /* Configurações agrupadas, com uma explicação curta por grupo */
 const GRUPOS_CONFIG = [
+  { t: "🧩 Módulos", d: "Liga e desliga recursos do app. Recurso desligado não aparece para ninguém.",
+    k: [["modulo_presenca", "Presença pelo app", "Não = o organizador marca a presença no sorteio, como antes", "simnao"]] },
+  { t: "📅 Jogo da semana", d: "Dia e horário do jogo. Servem para a lista de presença, a previsão do tempo e o calendário.",
+    k: [["jogo_dia", "Dia da semana", "", "lista", [["0", "Domingo"], ["1", "Segunda"], ["2", "Terça"], ["3", "Quarta"], ["4", "Quinta"], ["5", "Sexta"], ["6", "Sábado"]]],
+        ["jogo_hora", "Horário de início", "ex.: 08:00"], ["jogo_duracao", "Duração", "em horas"]] },
+  { t: "✋ Presença", d: "Padrão de toda semana. Os prazos contam em dias antes do jogo (ex.: jogo no sábado, 5 dias antes = segunda). Dá para mudar só um jogo na tela da lista.",
+    k: [["presenca_auto", "Abrir a lista sozinha", "Não = o organizador abre", "simnao"], ["presenca_vagas_linha", "Vagas na linha", ""], ["presenca_vagas_gol", "Vagas de goleiro", ""],
+        ["presenca_abre_dias", "Abre quantos dias antes", ""], ["presenca_abre_hora", "…a que horas", "ex.: 12:00"],
+        ["presenca_prioridade_dias", "Prioridade dos fixos até quantos dias antes", "até lá, fixo passa na frente de convidado"], ["presenca_prioridade_hora", "…a que horas", ""],
+        ["presenca_fecha_dias", "Fecha quantos dias antes", ""], ["presenca_fecha_hora", "…a que horas", ""]] },
   { t: "📊 Rankings", d: "Quem aparece normalmente nos rankings. Quem joga menos que o mínimo vai para o fim, em cinza.",
     k: [["min_presenca", "Presença mínima", "fração dos jogos do ano (0,30 = 30%)"]] },
   { t: "⭐ Nota geral: como é composta", d: "A nota de 0 a 99 de cada jogador junta a votação do grupo e os números do ano. É ela que define a cor do card e os potes do sorteio.",
@@ -696,7 +712,7 @@ async function admLog(c) {
 
 /* ---------------------------------------------------------------- início */
 (async () => {
-  await carregarEu();
+  await carregarEu();   // já traz a lista de presença
   await iniciarEstatisticas();
   abrirAba(location.hash.slice(1) || "inicio");
 })();
