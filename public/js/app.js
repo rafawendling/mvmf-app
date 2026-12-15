@@ -131,19 +131,20 @@ function renderConta() {
   const foto = EU.foto ? `<div class="ft-img" style="background-image:url('${esc(EU.foto)}')"></div>` : `<div class="ft-img vazio">${esc(iniciais(EU.nome))}</div>`;
   $("#conta-corpo").innerHTML = `<div class="card conta-card">${foto}<div><h3>${esc(EU.nome)}</h3><p class="note">${esc(EU.tipo)} · perfil ${esc(EU.perfil || "")}</p></div></div>
     ${temPerm("foto_propria") ? `<div class="card"><h3>📸 Minha foto</h3><p class="note">A foto aparece no seu card. Dica: fundo liso, do peito para cima, de frente. Você ajusta o zoom e a posição vendo o card.</p>
-      <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
-      <button class="btn ok" onclick="ftMinha()">${EU.foto ? "Trocar foto" : "Enviar foto"}</button></div><div id="ft-editor"></div>` : ""}
+      <input type="file" id="ft-arq" class="ft-arq" accept="image/*" onchange="ftArquivo(this)">
+      <label for="ft-arq" class="btn ok" onclick="ftMinha()">${EU.foto ? "Trocar foto" : "Enviar foto"}</label></div><div id="ft-editor"></div>` : ""}
     <div id="notif-corpo"></div>
     <div class="card"><button class="btn sec" onclick="sair()">Sair do app</button></div>`;
   renderNotificacoes();
 }
-async function ftMinha() {
-  let cd = {};
-  try { cd = await API("GET", "/api/cards"); } catch (e) {}
-  FT.cards = Object.fromEntries((cd.cards || []).map(x => [x.id, x]));
+/* O toque no rótulo "Enviar foto" já abre a galeria (iPhone só abre se for no próprio toque, sem esperar a internet).
+   Aqui só prepara os dados, sem chamar o servidor. */
+function ftMinha() {
+  FT.cards = {};
   FT.jogadores = [{ id: EU.id, nome: EU.nome, tipo: EU.tipo, foto: EU.foto, pos_principal: null }];
   FT.proprio = true;
-  ftEscolher(EU.id);
+  FT.id = EU.id;
+  $("#ft-arq").value = "";
 }
 
 /* ---------------------------------------------------------------- entrar */
@@ -497,7 +498,7 @@ async function admFotos(c) {
   const ativos = jogadores.filter(j => j.ativo);
   c.innerHTML = `<div class="card"><p class="note">Toque em um jogador para tirar ou escolher a foto. Você ajusta o zoom e a posição vendo o card.
     Dica: fundo liso, do peito para cima, de frente. ${ativos.filter(j => j.foto).length} de ${ativos.length} com foto.</p>
-    <input type="file" id="ft-arq" accept="image/*" hidden onchange="ftArquivo(this)">
+    <input type="file" id="ft-arq" class="ft-arq" accept="image/*" onchange="ftArquivo(this)">
     <div class="ft-grade">${ativos.map(j => `<button class="ft-item" onclick="ftEscolher(${j.id})">
       ${j.foto ? `<div class="ft-img" style="background-image:url('${esc(j.foto)}')"></div>` : `<div class="ft-img vazio">${esc(iniciais(j.nome))}</div>`}
       <span class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</span></button>`).join("")}</div></div>
