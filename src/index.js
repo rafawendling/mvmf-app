@@ -26,6 +26,7 @@ export const PERMISSOES = [
   ["sorteio", "Fazer o sorteio e publicar os times", "Jogo da semana"],
   ["placar_vivo", "Placar ao vivo", "Jogo da semana"],
   ["lancar_jogos", "Lançar e editar jogos", "Jogo da semana"],
+  ["foto_jogo", "Enviar a foto do grupo antes do jogo", "Jogo da semana"],
   ["votar", "Votar nas rodadas e nos atributos (fixos que jogaram)", "Votação e cards"],
   ["votacoes", "Abrir e encerrar votações e avaliações", "Votação e cards"],
   ["cards_todos", "Ver todos os cards, mesmo antes de liberar", "Votação e cards"],
@@ -182,6 +183,12 @@ async function rotear(req, env, url) {
     if (m === "DELETE") return adminExcluirFoto(env, u.id);
   }
   if (m === "GET" && seg[1] === "foto" && seg[2]) return lerFoto(env, +seg[2]);
+  if (seg[1] === "foto-jogo" && seg[2]) {
+    if (m === "GET") return lerFotoJogo(env, +seg[2]);
+    const u = await exigir(req, env, "foto_jogo");
+    if (m === "PUT") return salvarFotoJogo(env, u, +seg[2], await corpo(req));
+    if (m === "DELETE") return excluirFotoJogo(env, u, +seg[2]);
+  }
   if (m === "GET" && p === "/api/cards") return cards(req, env);
   if (seg[1] === "votacao") {
     const u = await exigir(req, env, "votar");
@@ -258,7 +265,7 @@ async function rotear(req, env, url) {
 async function dadosPublicos(req, env) {
   const u = await usuarioDaSessao(req, env);
   if (u ? !pode(u, "estatisticas") : !(await permsVisitante(env)).has("estatisticas")) falha(u ? 403 : 401, "Entre no app para ver as estatísticas.");
-  const [jog, jogos, part, cfg, votos, lances, vivo] = await env.DB.batch([
+  const [jog, jogos, part, cfg, votos, lances, vivo, fotosJogo] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, camisa, gols, gols_contra, advertencia, ordem, assistencias, defesas FROM participacoes"),
@@ -266,6 +273,7 @@ async function dadosPublicos(req, env) {
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
     env.DB.prepare("SELECT l.jogo_id, l.tipo, l.jogador_id, l.time, l.minuto, l.ref_id, l.id FROM lances l JOIN jogos j ON j.id = l.jogo_id WHERE j.status = 'finalizado' ORDER BY l.id"),
     env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'escalado' AND vivo_ativo = 1"),
+    env.DB.prepare("SELECT f.jogo_id, f.atualizado_em, j.nome AS por FROM fotos_jogo f LEFT JOIN jogadores j ON j.id = f.por_id"),
   ]);
   const config = Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)]));
   const craques = craquesDasRodadas({ jogos: jogos.results.filter(j => j.status === "finalizado"), participacoes: part.results, votos: votos.results, config })
@@ -275,6 +283,7 @@ async function dadosPublicos(req, env) {
     .map(c => ({ jogo_id: c.jogo_id, jogador_id: c.jogador_id, media: c.media })) : [];
   return json({
     jogadores: jog.results, jogos: jogos.results, participacoes: part.results, craques, paredoes, lances: lances.results,
+    fotos_jogo: fotosJogo.results.map(f => ({ jogo_id: f.jogo_id, url: `/api/foto-jogo/${f.jogo_id}?v=${Date.parse(f.atualizado_em) || 0}`, por: f.por || "" })),
     ao_vivo: (config.modulo_placar ?? 1) === 1 ? vivo.results[0] || null : null,
     config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0,
       modulo_destaques: destaques ? 1 : 0, modulo_recordes: config.modulo_recordes ?? 1 },
@@ -1400,6 +1409,29 @@ async function lerFoto(env, id) {
   if (!f) return new Response("Sem foto", { status: 404 });
   const bin = Uint8Array.from(atob(f.dados), c => c.charCodeAt(0));
   return new Response(bin, { headers: { "content-type": f.mime, "cache-control": "public, max-age=31536000, immutable" } });
+}
+/* foto do grupo antes do jogo (maior que a do card: até ~1600 px) */
+async function lerFotoJogo(env, id) {
+  const f = await env.DB.prepare("SELECT mime, dados FROM fotos_jogo WHERE jogo_id = ?").bind(id).first();
+  if (!f) return new Response("Sem foto", { status: 404 });
+  const bin = Uint8Array.from(atob(f.dados), c => c.charCodeAt(0));
+  return new Response(bin, { headers: { "content-type": f.mime, "cache-control": "public, max-age=31536000, immutable" } });
+}
+async function salvarFotoJogo(env, u, id, b) {
+  const g = await env.DB.prepare("SELECT id FROM jogos WHERE id = ?").bind(id).first();
+  if (!g) falha(404, "Jogo não encontrado.");
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.dados || ""));
+  if (!m) falha(400, "Imagem inválida.");
+  if (m[2].length > 1400000) falha(400, "Imagem grande demais.");
+  await env.DB.prepare(`INSERT INTO fotos_jogo (jogo_id, mime, dados, por_id, atualizado_em) VALUES (?1, ?2, ?3, ?4, ?5)
+    ON CONFLICT(jogo_id) DO UPDATE SET mime = ?2, dados = ?3, por_id = ?4, atualizado_em = ?5`).bind(id, m[1], m[2], u.id, agora()).run();
+  await logar(env, u.id, "foto-jogo:" + id);
+  return json({ ok: true });
+}
+async function excluirFotoJogo(env, u, id) {
+  await env.DB.prepare("DELETE FROM fotos_jogo WHERE jogo_id = ?").bind(id).run();
+  await logar(env, u.id, "foto-jogo-excluida:" + id);
+  return json({ ok: true });
 }
 async function adminSalvarFoto(env, id, b) {
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.dados || ""));

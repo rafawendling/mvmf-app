@@ -328,6 +328,64 @@ function lancesJogo(id) {
     return `${l.minuto}' ${ic[l.tipo]} ${esc(nome[l.jogador_id])}${l.tipo === "gol_contra" ? " (contra)" : ""}${a ? ` <i>(${esc(nome[a.jogador_id])})</i>` : ""}`;
   }).join(" · ")}</div>`;
 }
+/* foto do grupo antes do jogo: todos veem; quem tem foto_jogo envia, troca ou remove */
+const fotoDoJogo = id => (DADOS.fotos_jogo || []).find(f => f.jogo_id === id);
+function blocoFotoJogo(g) {
+  const f = fotoDoJogo(g.id), pode = temPerm("foto_jogo");
+  const input = pode ? `<input type="file" id="fj-arq-${g.id}" class="ft-arq" accept="image/*" onchange="fjArquivo(this, ${g.id})">` : "";
+  if (f) return `<div class="fj"><img src="${f.url}" alt="Foto do grupo antes do jogo" loading="lazy" onclick="fjVer('${f.url}')">
+      <div class="fj-leg">📷 Foto antes do jogo${f.por ? ` · enviada por ${esc(f.por)}` : ""}</div>
+      <div class="fj-acoes"><button class="btn sec" onclick="fjVer('${f.url}')">🔍 Ver inteira</button>
+        <button class="btn sec" onclick="fjCompartilhar('${f.url}', '${g.iso}', this)">📤 Compartilhar</button>
+        ${pode ? `${input}<label for="fj-arq-${g.id}" class="btn sec">🔄 Trocar</label><button class="btn sec" onclick="fjRemover(${g.id}, this)">🗑️ Remover</button>` : ""}</div>
+      <div class="fj-msg" id="fj-msg-${g.id}"></div></div>`;
+  if (!pode) return "";
+  return `<div class="fj">${input}<label for="fj-arq-${g.id}" class="fj-vazio">📷 <b>Enviar foto do jogo</b><small>A foto do grupo antes do jogo fica visível para todos</small></label>
+    <div class="fj-msg" id="fj-msg-${g.id}"></div></div>`;
+}
+function fjReduzir(arq, max = 1600) {
+  return new Promise((ok, erro) => {
+    const url = URL.createObjectURL(arq), im = new Image();
+    im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height));
+      const cv = document.createElement("canvas"); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+      cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      let q = 0.82, d = cv.toDataURL("image/jpeg", q);
+      while (d.length > 1350000 && q > 0.4) d = cv.toDataURL("image/jpeg", q -= 0.1);
+      ok(d); };
+    im.onerror = () => { URL.revokeObjectURL(url); erro(new Error("Não consegui abrir essa imagem.")); };
+    im.src = url;
+  });
+}
+async function fjArquivo(inp, id) {
+  const arq = inp.files && inp.files[0]; if (!arq) return;
+  const msg = $("#fj-msg-" + id); if (msg) msg.textContent = "Enviando foto…";
+  try { await API("PUT", `/api/foto-jogo/${id}`, { dados: await fjReduzir(arq) }); await fjRecarregar(id); }
+  catch (e) { if (msg) msg.textContent = "⚠️ " + e.message; }
+}
+async function fjRemover(id, bt) {
+  if (!confirm("Remover a foto deste jogo?")) return;
+  bt.disabled = true;
+  try { await API("DELETE", `/api/foto-jogo/${id}`); await fjRecarregar(id); } catch (e) { bt.disabled = false; alert(e.message); }
+}
+async function fjRecarregar(id) {
+  await carregar(); renderJogos();
+  const d = [...document.querySelectorAll("#lista-jogos details.game")].find(x => x.querySelector(`#fj-msg-${id}`));
+  if (d) { d.open = true; d.querySelector(".fj").scrollIntoView({ block: "center" }); }
+}
+function fjVer(url) {
+  const o = document.createElement("div"); o.className = "fj-cheia";
+  o.innerHTML = `<img src="${url}" alt="Foto do jogo"><button class="fj-x" aria-label="Fechar">✕</button>`;
+  o.onclick = () => o.remove(); document.body.appendChild(o);
+}
+async function fjCompartilhar(url, iso, bt) {
+  bt.disabled = true;
+  try { const b = await (await fetch(url)).blob();
+    const arq = new File([b], `foto-do-jogo-${iso}.jpg`, { type: b.type || "image/jpeg" });
+    try { if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], text: "📷 Foto do jogo" }); return; } }
+    catch (e) { if (e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = arq.name; document.body.appendChild(a); a.click(); a.remove();
+  } finally { bt.disabled = false; }
+}
 function renderJogos(){
   const li = l => `<li><span><span class="num">${l.cam || ""}</span>${l.nome ? nomeHTML(S.players.find(p => p.nome === l.nome) || { nome: l.nome }) : "<i>sem nome</i>"}${l.gol ? " 🧤" : ""}</span>
     <span>${"⚽".repeat(Math.min(l.gols, 8))}${l.gols > 8 ? "×" + l.gols : ""}${l.og ? ` <span class="og">${l.og} contra</span>` : ""}</span></li>`;
@@ -339,11 +397,12 @@ function renderJogos(){
       destaquesLigados() && g.artilheiros.length ? `⚽ Artilheiro: ${nomes(g.artilheiros)} (${g.artilheiros[0].gols})` : "",
       destaquesLigados() && g.paredoes.length ? `🧤 Paredão: ${nomes(g.paredoes)}` : ""].filter(Boolean);
     const cq = dq.length ? `<div class="cq">${dq.join(" · ")}</div>` : "";
-    return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}</div>
+    return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}${fotoDoJogo(g.id) ? ` <span class="tem-foto" title="Tem foto do jogo">📷</span>` : ""}</div>
       <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div>
       ${cq}</summary>
       <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div>${lancesJogo(g.id)}<div class="jogo-craque"></div>
-      <div class="jogo-acoes"><button class="btn sec" onclick="compartilharResumo(${g.d}, this)">🖼️ Resumo da rodada</button></div></details>`;
+      ${blocoFotoJogo(g)}
+      <div class="jogo-acoes"><button class="btn sec" onclick="compartilharResumo(${g.d}, this)">🖼️ Resumo da rodada</button>${fotoDoJogo(g.id) ? `<button class="btn sec" onclick="compartilharResumo(${g.d}, this, true)">🖼️ Resumo com a foto</button>` : ""}</div></details>`;
   }).join("");
 }
 

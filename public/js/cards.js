@@ -90,17 +90,33 @@ function frenteCard(c) {
   </div>`;
 }
 
-function graficoSerie(serie) {
-  if (!serie || serie.length < 2) return `<div class="cd-vazio">A evolução aparece depois de algumas rodadas.</div>`;
-  const pts = serie.slice(-20), vs = pts.map(p => p.overall);
-  const mn = Math.min(...vs) - 2, mx = Math.max(...vs) + 2, W = 256, H = 46;
-  const xy = pts.map((p, i) => [4 + i * (W - 8) / (pts.length - 1), 4 + (H - 8) * (1 - (p.overall - mn) / (mx - mn || 1))]);
-  const mes = iso => ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][+iso.slice(5, 7) - 1];
-  return `<svg class="cd-graf" viewBox="0 0 ${W} ${H + 14}">
-    <polyline points="${xy.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="3.5" fill="currentColor"/><circle cx="${xy.at(-1)[0]}" cy="${xy.at(-1)[1]}" r="4.5" fill="currentColor"/>
-    <text x="4" y="${H + 12}" font-size="9" font-weight="700" fill="currentColor">${mes(pts[0].data)} ${pts[0].overall}</text>
-    <text x="${W - 4}" y="${H + 12}" font-size="9" font-weight="700" fill="currentColor" text-anchor="end">${mes(pts.at(-1).data)} ${pts.at(-1).overall}</text></svg>`;
+/* parcerias dos últimos 12 meses (jogos na linha; goleiro: jogos no gol); companheiros e adversários sem os goleiros */
+function parceriasDoSite(c) {
+  const S = typeof S12 !== "undefined" && S12 ? S12 : null;
+  const p = S && S.players.find(x => x.nome === c.nome); if (!p) return null;
+  const junto = {}, contra = {};
+  for (const x of p.hist.filter(h => !!h.gol === !!c.goleiro)) for (const l of x.jogo.linhas) {
+    if (!l.nome || l.nome === c.nome || l.gol) continue;
+    const o = ((l.time === x.time ? junto : contra)[l.nome] ||= { j: 0, pts: 0 });
+    o.j++; o.pts += x.res === "v" ? 3 : x.res === "e" ? 1 : 0;
+  }
+  const lst = m => Object.entries(m).map(([n, o]) => ({ n, j: o.j, ap: o.pts / (3 * o.j) }));
+  const MIN = 4;
+  return {
+    melhor: lst(junto).filter(o => o.j >= MIN).sort((a, b) => b.ap - a.ap || b.j - a.j)[0],
+    mais: lst(junto).sort((a, b) => b.j - a.j || b.ap - a.ap)[0],
+    carrasco: lst(contra).filter(o => o.j >= MIN).sort((a, b) => a.ap - b.ap || b.j - a.j)[0],
+  };
+}
+function blocoParcerias(c) {
+  const P = parceriasDoSite(c);
+  if (!P || !P.mais) return `<div class="vs-vazio">Poucos jogos ainda.</div>`;
+  const pc = v => Math.round(v * 100) + "%";
+  const li = (ic, t, sub, o, val) => `<div title="${sub}"><span>${ic} ${t}</span><b>${o ? `${esc(o.n)} · ${val(o)}` : "<i>poucos jogos</i>"}</b></div>`;
+  return `<div class="vs-par">
+    ${li("🤝", "Melhor dupla", "aproveitamento jogando junto", P.melhor, o => pc(o.ap))}
+    ${li("👥", "Mais jogou junto", "no mesmo time", P.mais, o => `${o.j} jogo${o.j === 1 ? "" : "s"}`)}
+    ${li("😈", "Carrasco", "pior aproveitamento contra", P.carrasco, o => pc(o.ap))}</div>`;
 }
 
 function versoCard(c) {
@@ -114,7 +130,7 @@ function versoCard(c) {
     <div class="vs-sec">Últimos 12 meses</div>
     <div class="vs-st">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
     <div class="vs-sec">Últimas rodadas · nota do grupo</div>${rod}
-    <div class="vs-sec">Evolução da nota geral</div><div class="vs-graf">${graficoSerie(c.serie)}</div>
+    <div class="vs-sec">Parcerias</div>${blocoParcerias(c)}
     <div class="vs-rod">TOQUE PARA VOLTAR</div>
   </div>`;
 }

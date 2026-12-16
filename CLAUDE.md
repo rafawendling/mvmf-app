@@ -83,4 +83,10 @@
   Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; só gols = um toque marca, segurar = gol contra.
   "Encerrar e lançar" finaliza o jogo e abre a votação. Lançar jogo pela tela antiga preserva assistências e defesas.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
+- Foto do jogo (foto do grupo antes do jogo): tabela `fotos_jogo` (uma por jogo), `/api/foto-jogo/:jogo_id` (GET público;
+  PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Aparece no detalhe do jogo em Jogos
+  (`blocoFotoJogo` em estatisticas.js: ver inteira, compartilhar, trocar/remover; input + label por causa do iPhone,
+  reduzida para 1600 px no celular) e, por opção, no topo do Resumo da rodada (`imagemResumo(R, comFoto)`).
+- Verso do card: números, últimas rodadas e Parcerias (`parceriasDoSite` em cards.js, últimos 12 meses): melhor dupla
+  (aproveitamento jogando junto), mais jogou junto e carrasco (pior aproveitamento contra); mínimo de 4 jogos, sem goleiros.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.

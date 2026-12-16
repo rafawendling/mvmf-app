@@ -35,7 +35,7 @@ function dadosResumo(serial) {
   const marc = t => g.linhas.filter(l => l.time === t && l.gols && l.nome).sort((a, b) => b.gols - a.gols).map(l => l.nome + (l.gols > 1 ? " " + l.gols : ""));
   return { g, ano, art, vA, vV, emp: ate.length - vA - vV, marcA: marc("Azul"), marcV: marc("Verde") };
 }
-async function imagemResumo(R) {
+async function imagemResumo(R, comFoto = false) {
   const { g } = R, K = 3, W = 360, H = 560;
   const cv = document.createElement("canvas"); cv.width = W * K; cv.height = H * K;
   const c = cv.getContext("2d"); c.scale(K, K);
@@ -99,21 +99,35 @@ async function imagemResumo(R) {
   c.textAlign = "center"; c.fillStyle = "rgba(255,255,255,.45)"; c.font = fonte(700, 9.5); espaco("2px");
   c.fillText("MENOS VELOZES MAIS FURIOSOS", W / 2, H - 18);
   c.restore();
-  // recorta a altura que sobrou
+  // recorta a altura que sobrou; com a foto do jogo, ela vai em cima (recorte "cover")
   const alt = Math.min(H, Math.max(yd + 34, 380));
-  const out = document.createElement("canvas"); out.width = W * K; out.height = alt * K;
-  const o = out.getContext("2d"); o.drawImage(cv, 0, 0);
-  o.scale(K, K); o.fillStyle = "#1d2026"; o.fillRect(0, alt - 30, W, 30);
+  let foto = null;
+  if (comFoto) { const f = fotoDoJogo(g.id); if (f) try { foto = await carregarImg(f.url); } catch (e) { foto = null; } }
+  const FH = foto ? Math.round(Math.min(300, Math.max(200, W * foto.height / foto.width))) : 0;
+  const out = document.createElement("canvas"); out.width = W * K; out.height = (alt + FH) * K;
+  const o = out.getContext("2d");
+  if (foto) {
+    o.save(); o.scale(K, K); retArred(o, 0, 0, W, alt + FH, 22); o.clip();
+    o.fillStyle = "#1d2026"; o.fillRect(0, 0, W, alt + FH);
+    const k = Math.max(W / foto.width, FH / foto.height), fw = foto.width * k, fh = foto.height * k;
+    o.drawImage(foto, (W - fw) / 2, (FH - fh) / 2, fw, fh);
+    const gr = o.createLinearGradient(0, FH - 50, 0, FH); gr.addColorStop(0, "rgba(29,32,38,0)"); gr.addColorStop(1, "#1d2026");
+    o.fillStyle = gr; o.fillRect(0, FH - 50, W, 50);
+    o.restore();
+    o.drawImage(cv, 0, 0, W * K, alt * K, 0, FH * K, W * K, alt * K);
+  } else o.drawImage(cv, 0, 0);
+  o.scale(K, K); o.translate(0, FH); o.fillStyle = "#1d2026"; o.fillRect(0, alt - 30, W, 30);
   o.fillStyle = "#2f6fb5"; o.fillRect(0, alt - 5, W / 2, 5); o.fillStyle = "#3f8f3a"; o.fillRect(W / 2, alt - 5, W / 2, 5);
   o.textAlign = "center"; o.fillStyle = "rgba(255,255,255,.45)"; o.font = fonte(700, 9.5); try { o.letterSpacing = "2px"; } catch (e) {}
   o.fillText("MENOS VELOZES MAIS FURIOSOS", W / 2, alt - 13);
   return new Promise(ok => out.toBlob(ok, "image/png"));
 }
-async function compartilharResumo(serial, bt) {
+async function compartilharResumo(serial, bt, comFoto = false) {
   const R = dadosResumo(serial); if (!R) return;
+  const rot = bt ? bt.textContent : "";
   if (bt) { bt.disabled = true; bt.textContent = "Gerando…"; }
   try {
-    const blob = await imagemResumo(R);
+    const blob = await imagemResumo(R, comFoto);
     await compartilharArquivo(blob, `resumo-da-rodada-${R.g.iso}.png`, `⚽ Resumo da rodada de ${fmtData(R.g.date)}: Azul ${R.g.gA} × ${R.g.gV} Verde`);
-  } finally { if (bt) { bt.disabled = false; bt.textContent = "🖼️ Resumo da rodada"; } }
+  } finally { if (bt) { bt.disabled = false; bt.textContent = rot; } }
 }
