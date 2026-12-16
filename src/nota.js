@@ -6,7 +6,7 @@
  *    principal (PESOS_POSICAO; desligue com atributos_por_posicao = 0) + notas das rodadas
  *    (últimas `rodadas_media` rodadas com votação encerrada, as mais recentes pesando mais).
  *    Sem atributos nem votos, usa a nota inicial do administrador.
- *  - Números (peso_numeros): aproveitamento e gols por jogo comparados aos outros jogadores
+ *  - Números (peso_numeros): aproveitamento e gols por jogo dos últimos 12 meses, comparados aos outros jogadores
  *    (num_peso_aproveitamento / num_peso_gols; goleiros: num_gol_peso_aproveitamento / num_gol_peso_sofridos).
  *  - Uma nota só conta com pelo menos `votos_min` votos (protege o anonimato).
  *  - De uma rodada para a outra a nota muda no máximo `variacao_max_rodada` pontos.
@@ -159,14 +159,26 @@ export function calcularNotas(d) {
   }
 
   // acumuladores de números por jogador
-  const acum = new Map(d.jogadores.map(j => [j.id, { L: { j: 0, pts: 0, gols: 0 }, G: { j: 0, pts: 0, gs: 0 } }]));
+  // números dos jogos: só os dos últimos 12 meses antes de cada jogo (janela móvel, não zera na virada do ano)
+  const contrib = []; // por jogo: [{id, goleiro, pts, gols, gs}]
+  let acum = new Map();
   const rodadas = new Map(d.jogadores.map(j => [j.id, []])); // [{jogo_id, data, media, votos}]
   const serie = new Map(d.jogadores.map(j => [j.id, []]));
   const atual = new Map();
   const jogPor = new Map(d.jogadores.map(j => [j.id, j]));
 
   const numerosAte = (k) => {
-    const jogados = k + 1;
+    const limite = new Date(Date.parse(jogos[k].data) - 365 * 86400000).toISOString().slice(0, 10);
+    acum = new Map(d.jogadores.map(j => [j.id, { L: { j: 0, pts: 0, gols: 0 }, G: { j: 0, pts: 0, gs: 0 } }]));
+    let jogados = 0;
+    for (let i = 0; i <= k; i++) {
+      if (jogos[i].data <= limite) continue;
+      jogados++;
+      for (const c of contrib[i]) {
+        const a = acum.get(c.id); if (!a) continue;
+        if (c.goleiro) { a.G.j++; a.G.pts += c.pts; a.G.gs += c.gs; } else { a.L.j++; a.L.pts += c.pts; a.L.gols += c.gols; }
+      }
+    }
     const minJ = Math.max(3, minPres * jogados);
     const elegL = [], elegG = [];
     for (const [id, a] of acum) {
@@ -211,12 +223,12 @@ export function calcularNotas(d) {
 
   jogos.forEach((jg, k) => {
     const ps = porJogo.get(jg.id);
+    contrib[k] = [];
     for (const p of ps) {
-      const a = acum.get(p.jogador_id); if (!a) continue;
+      if (!jogPor.has(p.jogador_id)) continue;
       const [pro, contra] = resultado.get(jg.id)[p.time];
       const pts = pro > contra ? 3 : pro === contra ? 1 : 0;
-      if (p.goleiro) { a.G.j++; a.G.pts += pts; a.G.gs += contra; }
-      else { a.L.j++; a.L.pts += pts; a.L.gols += p.gols || 0; }
+      contrib[k].push({ id: p.jogador_id, goleiro: !!p.goleiro, pts, gols: p.gols || 0, gs: contra });
       const vs = votosPor.get(`${jg.id}:${p.jogador_id}`);
       if (vs && vs.length >= minVotos) rodadas.get(p.jogador_id).push({ jogo_id: jg.id, data: jg.data, media: mediaVotos(vs, cfg), votos: vs.length, time: p.time, resultado: pts === 3 ? "V" : pts === 1 ? "E" : "D", placar: `${pro}×${contra}` });
     }

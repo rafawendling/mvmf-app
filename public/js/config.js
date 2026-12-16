@@ -49,11 +49,11 @@ const CFG_GRUPOS = [
     { k: "descartar_extremos", tipo: "tog", t: "Descartar a maior e a menor nota", d: "Tira o voto mais alto e o mais baixo de cada jogador, para evitar exagero de quem gosta ou não gosta." },
     { k: "descartar_extremos_min", tipo: "num", t: "Só a partir de", d: "Com poucos votos, descartar tiraria informação demais.", un: "votos", min: 3, max: 15, se: "descartar_extremos", sub: true },
   ] },
-  { t: "⭐ Nota geral (0 a 99)", d: "A nota de cada jogador define a cor do card e os potes do sorteio. Junta a votação do grupo com os números do ano.", grade: true, itens: [
-    { k: "peso_votacao", k2: "peso_numeros", tipo: "par", t: "Votação × números do ano", a: "Votação", b: "Números" },
+  { t: "⭐ Nota geral (0 a 99)", d: "A nota de cada jogador define a cor do card e os potes do sorteio. Junta a votação do grupo (últimas rodadas) com os números dos jogos dos últimos 12 meses. Não depende do ano.", grade: true, itens: [
+    { k: "peso_votacao", k2: "peso_numeros", tipo: "par", t: "Votação × números dos jogos", d: "Números: aproveitamento e gols dos últimos 12 meses (não zera na virada do ano).", a: "Votação", b: "Números" },
     { k: "peso_atributos", tipo: "par1", t: "Dentro da votação", d: "Atributos: a avaliação de velocidade, passe, defesa... Rodadas: as notas de 1 a 5 de cada jogo.", a: "Atributos", b: "Rodadas" },
-    { k: "num_peso_aproveitamento", k2: "num_peso_gols", tipo: "par", t: "Números do ano · jogadores de linha", d: "Cada um é comparado com o resto do grupo.", a: "Aproveitamento", b: "Gols por jogo" },
-    { k: "num_gol_peso_aproveitamento", k2: "num_gol_peso_sofridos", tipo: "par", t: "Números do ano · goleiros", d: "Menos gols sofridos por jogo = melhor.", a: "Aproveitamento", b: "Gols sofridos" },
+    { k: "num_peso_aproveitamento", k2: "num_peso_gols", tipo: "par", t: "Números dos jogos · jogadores de linha", d: "Cada um é comparado com o resto do grupo.", a: "Aproveitamento", b: "Gols por jogo" },
+    { k: "num_gol_peso_aproveitamento", k2: "num_gol_peso_sofridos", tipo: "par", t: "Números dos jogos · goleiros", d: "Menos gols sofridos por jogo = melhor.", a: "Aproveitamento", b: "Gols sofridos" },
     { k: "rodadas_media", tipo: "num", t: "Rodadas que contam", d: "Média das últimas rodadas; as mais recentes pesam mais.", un: "rodadas", min: 1, max: 20 },
     { k: "variacao_max_rodada", tipo: "num", t: "Quanto a nota pode mudar por rodada", d: "Evita que um jogo muito bom ou muito ruim mude tudo de uma vez.", un: "pontos", min: 1, max: 20 },
     { k: "atributos_por_posicao", tipo: "tog", t: "Atributos com peso por posição", d: "Ligado: para um atacante, finalização pesa mais que defesa, por exemplo (tabela abaixo). Desligado: todos os atributos pesam igual." },

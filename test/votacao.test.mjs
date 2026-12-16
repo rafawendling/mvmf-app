@@ -281,3 +281,23 @@ test("paredão: goleiro com a maior nota da rodada", () => {
   const r = paredoesDasRodadas({ jogos, participacoes, votos, config: {} });
   assert.deepEqual(r.map(x => x.jogador_id), [1], "o jogador de linha com nota maior não conta");
 });
+
+
+test("nota geral: números dos jogos só dos últimos 12 meses (não zera na virada do ano)", () => {
+  const jogadores = [1, 2, 3, 4].map(id => ({ id, nome: "J" + id, tipo: "Fixo", pos_principal: "Atacante", ativo: 1 }));
+  const jogos = [], participacoes = [];
+  // 2025: o jogador 1 faz muitos gols; 2026-2027: o jogador 2 é quem faz
+  const datas = ["2025-06-07", "2025-06-14", "2025-06-21", "2026-12-05", "2026-12-12", "2027-01-09", "2027-01-16"];
+  datas.forEach((data, i) => {
+    jogos.push({ id: i + 1, data });
+    const antigo = data < "2026";
+    participacoes.push({ jogo_id: i + 1, jogador_id: 1, time: "Azul", goleiro: 0, gols: antigo ? 5 : 0, gols_contra: 0 },
+      { jogo_id: i + 1, jogador_id: 2, time: "Azul", goleiro: 0, gols: antigo ? 0 : 3, gols_contra: 0 },
+      { jogo_id: i + 1, jogador_id: 3, time: "Verde", goleiro: 0, gols: 1, gols_contra: 0 },
+      { jogo_id: i + 1, jogador_id: 4, time: "Verde", goleiro: 0, gols: 1, gols_contra: 0 });
+  });
+  const config = { peso_votacao: 0, peso_numeros: 1, variacao_max_rodada: 0, min_presenca: 0 };
+  const r = calcularNotas({ jogadores, jogos, participacoes, votos: [], atributos: [], config });
+  const nota = id => r.jogadores.find(x => x.id === id).overall;
+  assert.ok(nota(2) > nota(1), `os gols de 2025 (mais de 12 meses) não contam: J1 ${nota(1)} × J2 ${nota(2)}`);
+});

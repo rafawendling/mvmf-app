@@ -40,8 +40,11 @@ function fotoHTML(c, cls) {
     : `<div class="${cls} sem-foto"><span>${esc(iniciais(c.nome))}</span></div>`;
 }
 
+/* verso do card: últimos 12 meses de jogos, independente do ano */
 function statsDoSite(c) {
-  if (typeof S === "undefined" || !S) return null;
+  const S = typeof S12 !== "undefined" && S12 ? S12 : null;
+  if (!S) return null;
+  const linha = () => S.players.filter(p => p.L.j > 0), gks = () => S.players.filter(p => p.G.j > 0);
   const p = S.players.find(x => x.nome === c.nome);
   if (!p) return null;
   const pos = (lista, sorter, ok) => { if (!ok) return "—"; const i = lista().sort(sorter).findIndex(x => x.nome === c.nome); return i < 0 ? "—" : (i + 1) + "º"; };
@@ -108,6 +111,7 @@ function versoCard(c) {
     : `<div class="vs-vazio">Sem votações encerradas ainda.</div>`;
   return `<div class="cd-face cd-verso vs">
     <div class="vs-topo">${fotoHTML(c, "cd-mini")}<div><b>${esc(c.nome)}</b><small>${esc([c.pos1 || "Posição a definir", c.pe].filter(Boolean).join(" · "))}</small></div><div class="cd-ov">${c.overall ?? "–"}</div></div>
+    <div class="vs-sec">Últimos 12 meses</div>
     <div class="vs-st">${st ? st.map(([v, r]) => `<div><b>${v}</b><span>${r}</span></div>`).join("") : ""}</div>
     <div class="vs-sec">Últimas rodadas · nota do grupo</div>${rod}
     <div class="vs-sec">Evolução da nota geral</div><div class="vs-graf">${graficoSerie(c.serie)}</div>

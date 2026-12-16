@@ -25,16 +25,21 @@ const R6 = x => Math.round(x * 1e6);
    Carregar e calcular
    ===================================================================== */
 let S = null;  // estatísticas do período escolhido (rankings, destaques, ficha)
-let SA = null; // estatísticas de todos os jogos (cards, conquistas)
+let SA = null; // estatísticas de todos os jogos (Jogos, conquistas)
+let S12 = null; // últimos 12 meses (verso dos cards)
+/* hoje no fuso de Brasília (pode ser trocado nos testes) */
+let HOJE_STATS = null;
+const hojeISO = () => HOJE_STATS || new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
 /* período: tudo, ano (2026), sem (2026-2) ou mes (2026-12) */
 const PER = { tipo: "ano", val: null };
 const NOMES_MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const noPeriodo = (iso, per) => !per || per.tipo === "tudo" ? true : per.tipo === "ano" ? iso.startsWith(per.val)
+const noPeriodo = (iso, per) => !per || per.tipo === "tudo" ? true : per.tipo === "12m" ? iso > per.val : per.tipo === "ano" ? iso.startsWith(per.val)
   : per.tipo === "mes" ? iso.startsWith(per.val) : iso.slice(0, 4) === per.val.slice(0, 4) && (+iso.slice(5, 7) <= 6 ? "1" : "2") === per.val.slice(5);
 const valoresPeriodo = tipo => {
   const datas = (DADOS?.jogos || []).filter(j => j.status === "finalizado").map(j => j.data);
   const f = { ano: d => d.slice(0, 4), sem: d => d.slice(0, 4) + "-" + (+d.slice(5, 7) <= 6 ? 1 : 2), mes: d => d.slice(0, 7) }[tipo];
-  return f ? [...new Set(datas.map(f))].sort().reverse() : [];
+  // o período atual (ano vigente etc.) sempre aparece, mesmo antes do primeiro jogo dele
+  return f ? [...new Set([f(hojeISO()), ...datas.map(f)])].sort().reverse() : [];
 };
 const nomePeriodo = (per = PER) => per.tipo === "tudo" ? "todos os jogos" : per.tipo === "ano" ? per.val
   : per.tipo === "mes" ? `${NOMES_MES[+per.val.slice(5) - 1]} de ${per.val.slice(0, 4)}` : `${per.val.slice(5)}º semestre de ${per.val.slice(0, 4)}`;
@@ -44,10 +49,13 @@ async function carregar(){
   if (!resp.ok) throw new Error("Não consegui carregar os dados (erro " + resp.status + ").");
   const D = await resp.json();
   DADOS = D;
+  // base: o ano vigente; os anteriores ficam no seletor
   if (PER.tipo !== "tudo" && !valoresPeriodo(PER.tipo).includes(PER.val)) PER.val = valoresPeriodo(PER.tipo)[0] || null;
   if (!PER.val) PER.tipo = "tudo";
   SA = calcular(D, null);
   S = PER.tipo === "tudo" ? SA : calcular(D, PER);
+  const corte = new Date(Date.parse(hojeISO()) - 365 * 86400000).toISOString().slice(0, 10);
+  S12 = calcular(D, { tipo: "12m", val: corte });
 }
 function calcular(D, per){
   const nomeDe = Object.fromEntries(D.jogadores.map(j => [j.id, j.nome]));
@@ -298,7 +306,8 @@ function renderPeriodo() {
   const vals = valoresPeriodo(PER.tipo);
   const h = `<div class="per"><div class="fn-seg">${tipos.map(([k, t]) => `<button class="${PER.tipo === k ? "on" : ""}" onclick="mudarPeriodo('${k}')">${t}</button>`).join("")}</div>
     ${PER.tipo !== "tudo" ? `<select onchange="mudarPeriodo(PER.tipo, this.value)">${vals.map(v => `<option value="${v}" ${v === PER.val ? "selected" : ""}>${esc(nomePeriodo({ tipo: PER.tipo, val: v }))}</option>`).join("")}</select>` : ""}
-    <span class="note">${S.total} jogo${S.total === 1 ? "" : "s"} no período · presença mínima: ${Math.ceil(S.minJogos - 1e-9)} jogo${Math.ceil(S.minJogos - 1e-9) === 1 ? "" : "s"}</span></div>`;
+    <span class="note">${S.total ? `${S.total} jogo${S.total === 1 ? "" : "s"} no período · presença mínima: ${Math.ceil(S.minJogos - 1e-9)} jogo${Math.ceil(S.minJogos - 1e-9) === 1 ? "" : "s"}`
+      : `Nenhum jogo em ${esc(nomePeriodo())} ainda. Os anteriores estão no seletor acima.`}</span></div>`;
   document.querySelectorAll(".periodo").forEach(e => e.innerHTML = h);
 }
 function mudarPeriodo(tipo, val) {

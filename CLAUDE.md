@@ -27,7 +27,8 @@
   - Pé preferencial (`jogadores.pe`: Destro, Canhoto, Ambidestro): aparece no card e desempata o sorteio dividindo os canhotos (`peso_pe`).
 - Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
   atributos pesam conforme a posição principal (padrão em `PESOS_POSICAO`, ajustável nas chaves `pp_<posição>_<atributo>`,
-  liga/desliga em `atributos_por_posicao`); números do ano: `num_peso_aproveitamento`/`num_peso_gols` (goleiro: `num_gol_*`);
+  liga/desliga em `atributos_por_posicao`); números dos jogos dos últimos 12 meses antes de cada jogo (janela móvel em
+  `numerosAte`, não zera na virada do ano): `num_peso_aproveitamento`/`num_peso_gols` (goleiro: `num_gol_*`);
   a tela de Configurações fica em `public/js/config.js` (`CFG_GRUPOS`): cada item tem tipo de controle (liga/desliga, hora,
   + e −, %, prazo = dia antes + hora, par = divisão entre duas chaves, imp = importância 0–3), texto explicativo e `se`
   (só aparece com outra chave ligada); chave nova sem grupo cai em "Outras". Horas são salvas como HH:MM ("16" → "16:00");
@@ -67,8 +68,9 @@
   Permissões: `fin_propria` (própria situação + Pix), `fin_caixa` (caixa), `fin_todos` (mensalistas/atrasados), `fin_lancar`.
 - Destaques da rodada (`modulo_destaques`): artilheiro = mais gols no jogo (empate: todos); paredão = goleiro com a maior
   nota da rodada (`paredoesDasRodadas` em nota.js). Recordes e conquistas (`modulo_recordes`) calculados no front (`recordes`,
-  `conquistas` em estatisticas.js). Período (mês/semestre/ano/tudo, `PER`): `S` = período escolhido, `SA` = todos os jogos
-  (Jogos e conquistas usam `SA`); o mínimo de presença vale sobre os jogos do período.
+  `conquistas` em estatisticas.js). Período (mês/semestre/ano/tudo, `PER`): base = ano vigente (aparece mesmo sem jogos;
+  anteriores no seletor); `S` = período escolhido, `SA` = todos os jogos (Jogos e conquistas), `S12` = últimos 12 meses
+  (verso dos cards, `statsDoSite`); o mínimo de presença vale sobre os jogos do período.
 - Previsão e agenda (`modulo_previsao`, `modulo_agenda`): local em `jogo_local`/`jogo_lat`/`jogo_lon` (busca pelo nome ou endereço
   no OpenStreetMap, com o geocoding do Open-Meteo como reserva); previsão do Open-Meteo para as horas do jogo, guardada no cache
   por 30 min; aparece a partir de `previsao_dias` antes do jogo; o cron avisa quem organiza se a chuva passar de
