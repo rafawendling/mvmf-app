@@ -28,6 +28,7 @@ const CFG_GRUPOS = [
     { k: "modulo_recordes", tipo: "tog", t: "Recordes e conquistas", d: "Quadro de recordes do grupo nos Destaques e selos de conquistas na ficha de cada um." },
     { k: "modulo_placar", tipo: "tog", t: "Placar ao vivo", d: "Quem organiza marca os gols durante o jogo e todos acompanham pelo app." },
     { k: "placar_assistencias", tipo: "tog", t: "Marcar assistências", d: "Depois de cada gol, o app pergunta quem deu o passe.", se: "modulo_placar", sub: true },
+    { k: "placar_substituicao", tipo: "tog", t: "Substituições", d: "Ligado: cada time mostra quem está em campo e no banco, só quem está em campo recebe lances e o botão “Substituir” registra as trocas. Desligado: aparecem todos os relacionados e qualquer um pode receber lance.", se: "modulo_placar", sub: true },
     { k: "placar_defesas", tipo: "tog", t: "Marcar defesas difíceis", d: "Aparece a opção “Defesa difícil” ao tocar no jogador.", se: "modulo_placar", sub: true },
     { k: "modulo_financeiro", tipo: "tog", t: "Financeiro", d: "Mensalidades, caixa e Pix. Quem vê o quê é definido em Acessos › Perfis." },
   ] },

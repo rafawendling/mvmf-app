@@ -325,7 +325,7 @@ function lancesJogo(id) {
   const ic = { gol: "⚽", gol_contra: "↩️", defesa: "🧤" };
   return `<div class="jogo-lances"><b>Lances</b> · ${ls.filter(l => l.tipo !== "assistencia").map(l => {
     const a = ls.find(x => x.ref_id === l.id);
-    return `${l.minuto}' ${ic[l.tipo]} ${esc(nome[l.jogador_id])}${l.tipo === "gol_contra" ? " (contra)" : ""}${a ? ` <i>(${esc(nome[a.jogador_id])})</i>` : ""}`;
+    return `${l.tempo === 2 ? "2ºT " : l.tempo === 1 && ls.some(x => x.tempo === 2) ? "1ºT " : ""}${l.minuto}' ${ic[l.tipo]} ${esc(nome[l.jogador_id])}${l.tipo === "gol_contra" ? " (contra)" : ""}${a ? ` <i>(${esc(nome[a.jogador_id])})</i>` : ""}`;
   }).join(" · ")}</div>`;
 }
 /* foto do grupo antes do jogo: todos veem; quem tem foto_jogo envia, troca ou remove */

@@ -688,3 +688,20 @@ label.btn{display:inline-block;cursor:pointer}
 .vs .vs-topo{padding:11px 16px 12px}
 .vs-st div{padding:3px 2px}.vs-st b{font-size:15px}
 .vs-ult{padding-top:8px}
+
+/* placar: tempos, substituição, capitão */
+.cc{display:inline-block;width:16px;height:16px;border-radius:50%;background:#f4cf63;color:#1d2026;font-size:10px;font-weight:900;text-align:center;line-height:16px;margin-left:5px;vertical-align:1px;font-style:normal}
+.pl-etapa{display:inline-block;background:#fff;color:#1d2026;font-size:10.5px;font-weight:900;letter-spacing:1.5px;border-radius:7px;padding:3px 8px}
+.pl-etapa.int{background:#f08a24;color:#fff}.pl-etapa.fim{background:#c0392b;color:#fff}
+.pl-sec{font-size:10px;font-weight:900;letter-spacing:1px;color:var(--muted,#6b7280);margin:8px 2px 2px}
+.pl-j.banco{background:#fff;border:1px dashed #c9ced8;color:#6b7280}
+.pl-sub{display:block;width:100%;border:0;border-radius:10px;padding:9px;font:inherit;font-size:13px;font-weight:800;background:#fff3e6;color:#b45f06;margin-top:6px;cursor:pointer}
+.pl-int{text-align:center;color:#6b7280;font-weight:800;font-size:11px;letter-spacing:1px;padding:8px 0;border-bottom:1px solid #eef0f3}
+.pl-fimt{width:100%;margin-top:10px;padding:14px;background:#f08a24;color:#fff}
+.pl-volta{width:100%;margin-top:8px}
+.pl-conf{border:2px solid #c0392b;text-align:center}.pl-conf .note{margin:6px 0}
+.pl-res{display:flex;justify-content:center;align-items:center;gap:10px;font-weight:900;margin:8px 0}
+.pl-res span{color:#fff;border-radius:10px;padding:6px 14px;font-size:24px}.pl-res .az{background:#2f6fb5}.pl-res .vd{background:#3f8f3a}
+.pl-ops{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pl-op{border:2px solid #e9edf2;background:#fff;border-radius:10px;padding:9px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.pl-op.on{border-color:#2f6fb5;background:#eaf2fb}

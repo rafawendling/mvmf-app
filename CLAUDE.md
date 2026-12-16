@@ -81,7 +81,13 @@
   soma direto em `participacoes` (gols, gols_contra, assistencias, defesas); desfazer subtrai (e leva a assistência junto).
   Cronômetro em `jogos.vivo_inicio`/`vivo_acumulado`; `vivo_ativo` = já começou (aparece "Ao vivo" para todos).
   Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; só gols = um toque marca, segurar = gol contra.
-  "Encerrar e lançar" finaliza o jogo e abre a votação. Lançar jogo pela tela antiga preserva assistências e defesas.
+  Tempos (`jogos.vivo_etapa`: 1T → INT → 2T → FIM): "Encerrar 1º tempo" (guarda `vivo_seg1`), "Começar 2º tempo" (relógio zera),
+  "Encerrar 2º tempo" e só então "Confirmar e lançar o jogo" (finaliza e abre a votação); "Voltar" desfaz a etapa. Lances têm `tempo` (1/2).
+  Substituição (`placar_substituicao`, desligada por padrão): `participacoes.em_campo` (nulo = titular/goleiro) e tabela
+  `substituicoes`; só quem está em campo recebe lance; "Desfazer último" desfaz a substituição se ela for a mais recente.
+  Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
+- Capitão (`participacoes.capitao`, opcional, um por time): escolhido no resultado do sorteio; selo C. Se a escalação chega sem
+  o campo `capitao`, o capitão anterior é mantido.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Foto do jogo (foto do grupo antes do jogo): tabela `fotos_jogo` (uma por jogo), `/api/foto-jogo/:jogo_id` (GET público;
   PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Aparece no detalhe do jogo em Jogos

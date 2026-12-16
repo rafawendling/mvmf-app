@@ -61,3 +61,57 @@ test("placar ao vivo: relógio, gol com assistência, gol contra, desfazer, joga
   const d2 = (await chamar("GET", "/api/publico/dados", null, adm)).corpo;
   assert.equal(d2.participacoes.find(p => p.jogo_id === jg.id && p.jogador_id === id("Rafael")).assistencias, 1);
 });
+
+test("placar: 1º e 2º tempo, substituição, desfazer e capitão preservado", async () => {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "t", ASSETS: { fetch: () => new Response("") } };
+  const chamar = async (m, c, d, ck = "") => {
+    const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env, { waitUntil() {} });
+    const sc = r.headers.get("set-cookie"); return { status: r.status, corpo: await r.json().catch(() => null), cookie: sc ? sc.split(";")[0] : null };
+  };
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres.find(j => j.nome === "Rafael").id });
+  const adm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  const data = "2030-02-02", U = "/api/admin/placar/" + data;
+  await chamar("PUT", "/api/admin/jogos/" + data, { status: "escalado",
+    azul: [{ nome: "Rodrigo", goleiro: true }, { nome: "Rafael", titular: true, capitao: true }, { nome: "Yuri", titular: false }],
+    verde: [{ nome: "Gabriel", goleiro: true }, { nome: "Cristian", titular: true }, { nome: "Jair", titular: true }] }, adm);
+  let r = await chamar("GET", U, null, adm);
+  const id = n => r.corpo.jogadores.find(j => j.nome === n).id;
+  assert.equal(r.corpo.jogo.etapa, "1T");
+  assert.equal(r.corpo.jogadores.find(j => j.nome === "Rafael").capitao, 1);
+  assert.equal(r.corpo.jogadores.find(j => j.nome === "Yuri").em_campo, 0);
+  await chamar("POST", U + "/relogio", { acao: "iniciar" }, adm);
+  r = await chamar("POST", U + "/lance", { tipo: "gol", jogador_id: id("Rafael") }, adm);
+  // substituição: banco não pode sair, em campo não pode entrar
+  assert.equal((await chamar("POST", U + "/substituicao", { sai_id: id("Yuri"), entra_id: id("Rafael") }, adm)).status, 400);
+  r = await chamar("POST", U + "/substituicao", { sai_id: id("Rafael"), entra_id: id("Yuri") }, adm);
+  assert.equal(r.corpo.substituicoes.length, 1);
+  assert.equal(r.corpo.jogadores.find(j => j.nome === "Yuri").em_campo, 1);
+  // desfazer último desfaz a substituição (mais recente que o gol)
+  r = await chamar("DELETE", U + "/lance", null, adm);
+  assert.equal(r.corpo.substituicoes.length, 0); assert.equal(r.corpo.lances.length, 1);
+  assert.equal(r.corpo.jogadores.find(j => j.nome === "Rafael").em_campo, 1);
+  // fim do 1º tempo → intervalo; 2º tempo zera o relógio; lance no 2º tempo
+  r = await chamar("POST", U + "/relogio", { acao: "fim_tempo" }, adm);
+  assert.equal(r.corpo.jogo.etapa, "INT"); assert.equal(r.corpo.jogo.rodando, false);
+  assert.equal((await chamar("POST", U + "/relogio", { acao: "iniciar" }, adm)).status, 400);
+  r = await chamar("POST", U + "/relogio", { acao: "iniciar_2t" }, adm);
+  assert.equal(r.corpo.jogo.etapa, "2T"); assert.ok(r.corpo.jogo.segundos < 5);
+  r = await chamar("POST", U + "/lance", { tipo: "gol", jogador_id: id("Cristian") }, adm);
+  assert.equal(r.corpo.lances.at(-1).tempo, 2);
+  assert.deepEqual(r.corpo.jogo.primeiro, { azul: 1, verde: 0 });
+  r = await chamar("POST", U + "/relogio", { acao: "fim_tempo" }, adm);
+  assert.equal(r.corpo.jogo.etapa, "FIM");
+  r = await chamar("POST", U + "/relogio", { acao: "voltar" }, adm);
+  assert.equal(r.corpo.jogo.etapa, "2T");
+  await chamar("POST", U + "/relogio", { acao: "fim_tempo" }, adm);
+  // republicar a escalação sem mandar capitão preserva o capitão
+  const lido = (await chamar("GET", "/api/admin/jogos/" + data, null, adm)).corpo.jogo;
+  assert.equal(lido.azul.find(x => x.nome === "Rafael").capitao, true);
+  assert.equal((await chamar("POST", U + "/encerrar", {}, adm)).status, 200);
+  const d = (await chamar("GET", "/api/publico/dados", null, adm)).corpo;
+  const jg = d.jogos.find(j => j.data === data);
+  assert.equal(d.participacoes.find(p => p.jogo_id === jg.id && p.capitao).jogador_id, id("Rafael"));
+  assert.equal(d.lances.filter(l => l.jogo_id === jg.id && l.tempo === 2).length, 1);
+});
