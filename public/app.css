@@ -773,3 +773,8 @@ label.btn{display:inline-block;cursor:pointer}
 .ch-gr .p .ic.bt{border:1px solid #e3e6eb;background:#fff;border-radius:8px;width:30px;height:28px;font-size:15px;cursor:pointer;padding:0}
 .ch-gr .p .x{margin-left:auto;flex:none}
 #topo-pres .ch-faixa{margin:8px 12px 2px;width:auto}
+
+/* um time: jogadores maiores e campo mais alto */
+.cp-campo{height:540px}.cp-campo .cp-pl .av{width:56px;height:56px;font-size:19px}.cp-campo .cp-pl .nm{font-size:10.5px}.cp-campo .cp-pl{width:96px}
+
+.cp-pl .nm i{border:1.5px solid #fff;border-radius:5px;margin:-4px 4px -4px -6px;padding:3px 5px;box-shadow:0 1px 3px rgba(0,0,0,.3)}

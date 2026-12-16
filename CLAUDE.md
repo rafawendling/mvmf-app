@@ -88,10 +88,13 @@
   Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
 - Capitão (`participacoes.capitao`, opcional, um por time): escolhido no resultado do sorteio; selo C. Se a escalação chega sem
   o campo `capitao`, o capitão anterior é mantido.
-- Times do dia em campo (`public/js/campo.js`): formação padrão 1-3-2-1 (goleiro; defesa + 2 alas; 2 meias; 1 atacante),
-  encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria fora de posição, usa a alternativa de menor custo
-  (`FORMACOES`). Sempre 7 em campo: sobra vai para o banco, falta vira vaga vazia. Foto do cadastro no círculo, número da camisa,
-  selo C. Abas Azul/Verde na tela; PNG (canvas) com os dois times no mesmo campo ou de um time (`imagemCampo`).
+- Times do dia em campo (`public/js/campo.js`): campo inteiro (duas áreas e círculo central), formação padrão 1-3-2-1
+  (goleiro; defesa + 2 alas; 2 meias; 1 atacante), encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria
+  fora de posição, usa a alternativa de menor custo (`FORMACOES`: 1-2-3-1, 1-3-1-2, 1-2-2-2). Três meias nunca em linha
+  (`trianguloMeias`): com meia defensivo ele fica atrás; sem, o mais ofensivo fica adiantado. Sempre 7 em campo: sobra vai
+  para o banco, falta vira vaga vazia. Foto do cadastro ou avatar de silhueta na cor do time (`avatarCampo`), número da camisa
+  com borda branca, selo C. Visual sempre no fundo azul-escuro. Abas Azul/Verde na tela; PNG (canvas) com os dois times no
+  mesmo campo ou de um time (`imagemCampo`).
 - Churrasco pós-jogo (`modulo_churrasco`, desligado por padrão; `public/js/churrasco.js`, rotas `/api/churrasco`): só existe quando
   alguém com a permissão `churrasco` (Organizador já tem) marca (`churrascos`, um por data). Lista própria em `churrasco_pessoas`
   (jogador do time ou nome livre de fora; `trazido_por` = quem leva e paga a parte do convidado; `bebe`; `pago` 0 falta, 1 avisou, 2 confirmado).

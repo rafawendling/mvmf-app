@@ -18,6 +18,14 @@ test("campo: sem alas cai numa formação alternativa", () => {
   const f = ctx.montarFormacao([j("At", "Atacante"), j("M1", "Meio ofensivo"), j("M2", "Meio defensivo"), j("M3", "Defesa", "Meio defensivo"), j("D1", "Defesa"), j("D2", "Defesa")]);
   assert.equal(f.nome, "1-2-3-1");
 });
+test("campo: três meias em triângulo (defensivo atrás ou ofensivo adiantado)", () => {
+  vm.runInContext("this.tri = trianguloMeias;", ctx);
+  const m = (...js) => js.map(x => ({ tipo: "MEIO", j: x }));
+  let t = ctx.tri(m(j("A", "Meio ofensivo"), j("B", "Meio defensivo"), j("C", "Meio ofensivo")));
+  assert.ok(t[1].y > t[0].y && t[0].y === t[2].y);            // B (defensivo) atrás
+  t = ctx.tri(m(j("A", "Meio ofensivo"), j("B", "Meio ofensivo", "Atacante"), j("C", "Meio ofensivo")));
+  assert.ok(t[1].y < t[0].y && t[0].y === t[2].y);            // B adiantado
+});
 test("campo: sempre 7 — sobra vai para o banco, falta deixa vaga vazia", () => {
   const oito = ctx.montarFormacao([j("At", "Atacante"), j("At2", "Atacante"), j("M1", "Meio ofensivo"), j("M2", "Meio defensivo"), j("Df", "Defesa"), j("A1", "Ala"), j("A2", "Ala"), j("X", null)]);
   assert.equal(oito.filas.flat().filter(v => v.j).length, 6);

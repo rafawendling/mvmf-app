@@ -1,14 +1,12 @@
 /* Times do dia em campo: formação 1-3-2-1 (goleiro, defesa + 2 alas, 2 meias, 1 atacante), sempre 7 em campo,
    banco na lateral; formação alternativa quando as posições não fecham. Tela por time e imagem (PNG) com os dois times. */
 const TIPO_POS = { "Defesa": "DEF", "Ala": "ALA", "Meio defensivo": "MEIO", "Meio ofensivo": "MEIO", "Atacante": "ATA" };
-/* linhas da defesa para o ataque; a primeira é a padrão */
+/* linhas da defesa para o ataque; a primeira é a padrão e as outras só entram se alguém ficaria fora de posição */
 const FORMACOES = [
   ["1-3-2-1", [["ALA", "DEF", "ALA"], ["MEIO", "MEIO"], ["ATA"]]],
   ["1-2-3-1", [["DEF", "DEF"], ["MEIO", "MEIO", "MEIO"], ["ATA"]]],
   ["1-3-1-2", [["ALA", "DEF", "ALA"], ["MEIO"], ["ATA", "ATA"]]],
   ["1-2-2-2", [["DEF", "DEF"], ["MEIO", "MEIO"], ["ATA", "ATA"]]],
-  ["1-4-1-1", [["ALA", "DEF", "DEF", "ALA"], ["MEIO"], ["ATA"]]],
-  ["1-3-3", [["ALA", "DEF", "ALA"], ["MEIO", "MEIO", "ATA"]]],
 ];
 /* custo de um jogador numa vaga: 0 posição principal, 1 secundária, 2 sem posição cadastrada, 3 fora de posição */
 function custoVaga(j, tipo) {
@@ -35,14 +33,26 @@ function montarFormacao(linha) {
   const res = FORMACOES.map(([nome, linhas], i) => {
     const vagas = linhas.flat(), e = encaixar(linha, vagas);
     const foraPos = e.a.some((ji, k) => ji >= 0 && custoVaga(linha[ji], vagas[k]) === 3);
-    return { nome, linhas, vagas, ...e, foraPos, i };
+    return { nome, linhas, ...e, foraPos, i };
   });
-  const padrao = res[0];
-  const esc_ = !padrao.foraPos ? padrao : res.slice().sort((x, y) => x.c - y.c || x.i - y.i)[0];
+  const esc_ = !res[0].foraPos ? res[0] : res.slice().sort((x, y) => x.c - y.c || x.i - y.i)[0];
   const emCampo = new Set(esc_.a.filter(i => i >= 0));
   let k = 0;
-  const filas = esc_.linhas.map(l => l.map(tipo => ({ tipo, j: esc_.a[k] >= 0 ? linha[esc_.a[k++]] : (k++, null) })));
+  const filas = esc_.linhas.map(l => l.map(tipo => { const ji = esc_.a[k++]; return { tipo, j: ji >= 0 ? linha[ji] : null }; }));
   return { nome: esc_.nome, filas, sobra: linha.filter((_, i) => !emCampo.has(i)) };
+}
+/* três meias nunca em linha reta: com meia defensivo, ele fica atrás e os outros dois à frente;
+   sem meia defensivo, dois lado a lado e o mais ofensivo adiantado */
+function trianguloMeias(f) {
+  const peso = j => !j ? 0 : j.pos1 === "Meio defensivo" ? 3 : j.pos2 === "Meio defensivo" ? 2 : 0;
+  const ofens = j => !j ? 0 : j.pos1 === "Atacante" ? 3 : j.pos2 === "Atacante" ? 2 : j.pos1 === "Meio ofensivo" ? 1 : 0;
+  const idx = [0, 1, 2], def = idx.slice().sort((a, b) => peso(f[b].j) - peso(f[a].j))[0];
+  if (peso(f[def].j) > 0) {
+    const outros = idx.filter(i => i !== def);
+    return { [def]: { x: 50, y: 52 }, [outros[0]]: { x: 24, y: 37 }, [outros[1]]: { x: 76, y: 37 } };
+  }
+  const av = idx.slice().sort((a, b) => ofens(f[b].j) - ofens(f[a].j))[0], outros = idx.filter(i => i !== av);
+  return { [outros[0]]: { x: 24, y: 50 }, [outros[1]]: { x: 76, y: 50 }, [av]: { x: 50, y: 36 } };
 }
 /* dados de um time no jogo escalado: goleiro, 6 de linha em campo, banco */
 function timeEmCampo(jogo, t) {
@@ -57,32 +67,43 @@ function timeEmCampo(jogo, t) {
 }
 /* posições (em %) — um time no campo inteiro (atacando para cima) ou os dois no mesmo campo */
 function pontosTime(T, modo) {
-  const ys = { 1: [50], 2: [58, 26], 3: [61, 37, 14] }[T.filas.length] || [61, 37, 14];
-  const xs = n => ({ 1: [50], 2: [30, 70], 3: [16, 50, 84], 4: [12, 37, 63, 88] }[n]);
-  const pts = [{ p: T.gol, x: 50, y: 88 }];
-  T.filas.forEach((f, r) => f.forEach((v, i) => pts.push({ p: v.j, x: xs(f.length)[i], y: ys[r] + (f.length === 3 && i === 1 && r === 0 ? 5 : 0) })));
+  // posições de um time no campo inteiro, atacando para cima
+  const ys = [60, 42, 16], xs = n => ({ 1: [50], 2: [28, 72], 3: [14, 50, 86] }[n]);
+  const pts = [{ p: T.gol, x: 50, y: 89 }];
+  T.filas.forEach((f, r) => {
+    const tri = f.length === 3 && f.every(v => v.tipo === "MEIO") ? trianguloMeias(f) : null;
+    f.forEach((v, i) => {
+      if (tri) return pts.push({ p: v.j, ...tri[i] });
+      // linha de trás com 3: o zagueiro do meio um pouco mais atrás; com 2 zagueiros, os dois no próprio campo
+      const y = r === 0 ? (f.length === 3 ? (i === 1 ? 70 : 60) : 66) : ys[r];
+      pts.push({ p: v.j, x: xs(f.length)[i], y });
+    });
+  });
   if (modo === "um") return pts;
-  // os dois: metade de baixo (Azul) ou de cima (Verde, espelhado)
+  // os dois no mesmo campo: metade de baixo (Azul) ou de cima (Verde, espelhado)
   return pts.map(o => { const y = 50 + o.y * 0.47; return { ...o, y: T.time === "Verde" ? 100 - y : y }; });
 }
 const COR_TIME = { Azul: "#2f6fb5", Verde: "#3f8f3a" };
+/* avatar genérico (silhueta) na cor do time para quem não tem foto */
+const avatarCampo = cor => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3e8ef"/><stop offset="1" stop-color="#aab4c3"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="38" r="17" fill="#6b7380"/><path d="M14 100c2-22 17-34 36-34s34 12 36 34z" fill="${cor}"/><path d="M42 67l8 12 8-12z" fill="#6b7380"/></svg>`);
 const iniciaisCampo = n => n.split(" ").slice(0, 2).map(s => s[0]).join("").toUpperCase();
 function jogadorCampoHTML(p, cor, x, y) {
   if (!p) return `<div class="cp-pl vazio" style="left:${x}%;top:${y}%"><div class="av">?</div></div>`;
   return `<div class="cp-pl" style="--c:${cor};${x != null ? `left:${x}%;top:${y}%` : ""}">
-    <div class="av" ${p.foto ? `style="background-image:url('${esc(p.foto)}')"` : ""}>${p.foto ? "" : esc(iniciaisCampo(p.nome))}</div>
+    <div class="av" style="background-image:url('${p.foto ? esc(p.foto) : avatarCampo(cor)}')"></div>
     <div class="nm ${p.conv ? "conv" : ""}">${p.camisa !== "" ? `<i>${esc(String(p.camisa))}</i>` : ""}${esc(p.nome)}${p.capitao ? `<b class="c">C</b>` : ""}</div></div>`;
 }
 const linhasCampo = dois => dois
   ? `<div class="ln" style="inset:2% 3%"></div><div class="ln" style="left:3%;right:3%;top:50%;height:0;border-width:2px 0 0"></div>
-     <div class="ln circ" style="left:50%;top:50%"></div><div class="ln" style="left:25%;right:25%;top:2%;height:11%;border-top:0"></div><div class="ln" style="left:25%;right:25%;bottom:2%;height:11%;border-bottom:0"></div>`
+     <div class="ln circ" style="left:50%;top:50%"></div><div class="ln" style="left:22%;right:22%;top:2%;height:11%;border-top:0"></div><div class="ln" style="left:22%;right:22%;bottom:2%;height:11%;border-bottom:0"></div>
+     <div class="ln" style="left:37%;right:37%;top:2%;height:4%;border-top:0"></div><div class="ln" style="left:37%;right:37%;bottom:2%;height:4%;border-bottom:0"></div>`
   : `<div class="ln" style="inset:2% 3%"></div><div class="ln meia" style="left:50%;top:2%"></div>
      <div class="ln" style="left:22%;right:22%;bottom:2%;height:15%;border-bottom:0"></div><div class="ln" style="left:36%;right:36%;bottom:2%;height:6%;border-bottom:0"></div>`;
 const CP = { time: "Azul" };
 function campoTimeHTML(T) {
   const cor = COR_TIME[T.time];
-  return `<div class="cp-arte ${T.time === "Verde" ? "vd" : ""}"><div class="cp-hd"><img src="/escudo.png" alt=""><div><b>ESCALAÇÃO ${T.time.toUpperCase()}</b></div><span>${T.formacao}</span></div>
-    <div class="cp-wrap"><div class="cp-campo">${linhasCampo(false)}${pontosTime(T, "um").map(o => jogadorCampoHTML(o.p, cor, o.x, o.y)).join("")}</div>
+  return `<div class="cp-arte"><div class="cp-hd"><img src="/escudo.png" alt=""><div><b>ESCALAÇÃO ${T.time.toUpperCase()}</b></div><span>${T.formacao}</span></div>
+    <div class="cp-wrap"><div class="cp-campo">${linhasCampo(true)}${pontosTime(T, "um").map(o => jogadorCampoHTML(o.p, cor, o.x, o.y)).join("")}</div>
       <div class="cp-banco"><div class="t">BANCO</div>${T.banco.map(p => jogadorCampoHTML(p, cor)).join("") || `<small>—</small>`}</div></div></div>`;
 }
 function renderCampoDia(jogo) {
@@ -97,7 +118,7 @@ function renderCampoDia(jogo) {
 /* ---------------- imagem (canvas) ---------------- */
 async function imagemCampo(jogo, qual) {
   const times = qual === "dois" ? [timeEmCampo(jogo, "Azul"), timeEmCampo(jogo, "Verde")] : [timeEmCampo(jogo, qual)];
-  const dois = times.length === 2, K = 3, W = 400, CW = 300, CH = dois ? 620 : 480, BX = dois ? 12 : 22 + CW + 8, FX = dois ? 84 : 14, TOP = 70;
+  const dois = times.length === 2, K = 3, W = 400, CW = 300, CH = dois ? 740 : 560, BX = dois ? 12 : 22 + CW + 8, FX = dois ? 84 : 14, TOP = 70;
   const H = TOP + CH + (dois ? 46 : 24);
   const cv = document.createElement("canvas"); cv.width = W * K; cv.height = H * K;
   const c = cv.getContext("2d"); c.scale(K, K);
@@ -119,14 +140,11 @@ async function imagemCampo(jogo, qual) {
   c.strokeStyle = "rgba(255,255,255,.75)"; c.lineWidth = 2;
   const px = v => FX + fw * v / 100, py = v => TOP + CH * v / 100;
   c.strokeRect(px(3), py(2), px(97) - px(3), py(98) - py(2));
-  if (dois) {
-    c.beginPath(); c.moveTo(px(3), py(50)); c.lineTo(px(97), py(50)); c.stroke();
-    c.beginPath(); c.arc(px(50), py(50), 34, 0, 7); c.stroke();
-    c.strokeRect(px(25), py(2), px(75) - px(25), py(13) - py(2)); c.strokeRect(px(25), py(87), px(75) - px(25), py(98) - py(87));
-  } else {
-    c.beginPath(); c.arc(px(50), py(2), 44, 0, Math.PI); c.stroke();
-    c.strokeRect(px(22), py(83), px(78) - px(22), py(98) - py(83)); c.strokeRect(px(36), py(92), px(64) - px(36), py(98) - py(92));
-  }
+  c.beginPath(); c.moveTo(px(3), py(50)); c.lineTo(px(97), py(50)); c.stroke();
+  c.beginPath(); c.arc(px(50), py(50), dois ? 34 : 40, 0, 7); c.stroke();
+  c.beginPath(); c.arc(px(50), py(50), 2.5, 0, 7); c.fillStyle = "rgba(255,255,255,.85)"; c.fill();
+  for (const [a, b] of [[2, 13], [87, 98]]) c.strokeRect(px(22), py(a), px(78) - px(22), py(b) - py(a));
+  for (const [a, b] of [[2, 6], [94, 98]]) c.strokeRect(px(37), py(a), px(63) - px(37), py(b) - py(a));
   c.restore();
   // fotos
   const fotos = {};
@@ -137,19 +155,28 @@ async function imagemCampo(jogo, qual) {
     c.beginPath(); c.arc(x, yy, R, 0, 7); c.fillStyle = p ? cor : "rgba(255,255,255,.25)"; c.fill(); c.restore();
     if (p && fotos[p.id]) { const im = fotos[p.id], k = Math.max(2 * R / im.width, 2 * R / im.height);
       c.save(); c.beginPath(); c.arc(x, yy, R, 0, 7); c.clip(); c.drawImage(im, x - im.width * k / 2, yy - im.height * k / 2, im.width * k, im.height * k); c.restore(); }
-    else { c.fillStyle = "#fff"; c.textAlign = "center"; c.font = fonte(900, R * 0.8); c.fillText(p ? iniciaisCampo(p.nome) : "?", x, yy + R * 0.28); }
+    else if (p) {
+      // silhueta: fundo claro, cabeça e ombros na cor do time
+      c.save(); c.beginPath(); c.arc(x, yy, R, 0, 7); c.clip();
+      const gf = c.createLinearGradient(0, yy - R, 0, yy + R); gf.addColorStop(0, "#e3e8ef"); gf.addColorStop(1, "#aab4c3");
+      c.fillStyle = gf; c.fillRect(x - R, yy - R, 2 * R, 2 * R);
+      c.fillStyle = cor; c.beginPath(); c.ellipse(x, yy + R * 0.95, R * 0.72, R * 0.62, 0, Math.PI, 0); c.fill();
+      c.fillStyle = "#6b7380"; c.beginPath(); c.arc(x, yy - R * 0.24, R * 0.34, 0, 7); c.fill(); c.restore();
+    } else { c.fillStyle = "#fff"; c.textAlign = "center"; c.font = fonte(900, R * 0.8); c.fillText("?", x, yy + R * 0.28); }
     c.beginPath(); c.arc(x, yy, R, 0, 7); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
     if (!p) return;
     // etiqueta com número e nome
-    const tam = R > 16 ? 9.5 : 8; c.font = fonte(900, tam);
+    const tam = R > 24 ? 11 : R > 16 ? 9.5 : 8; c.font = fonte(900, tam);
     const nome = p.nome.toUpperCase(), num = p.camisa !== "" ? String(p.camisa) : "";
     const wn = num ? c.measureText(num).width + 8 : 0, wt = c.measureText(nome).width + 8, lw = wn + wt, lx = x - lw / 2, ly = yy + R - 3;
     c.fillStyle = "#fff"; r(lx, ly, lw, tam + 6, 4); c.fill();
-    if (num) { c.fillStyle = cor; r(lx, ly, wn, tam + 6, 4); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(num, lx + wn / 2, ly + tam + 1.5); }
+    // número: selo na cor do time com borda branca fina, um pouco maior que a etiqueta (destaca do gramado)
+    if (num) { c.fillStyle = cor; r(lx - 2, ly - 2, wn + 2, tam + 10, 5); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 1.6; c.stroke();
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(num, lx + wn / 2 - 1, ly + tam + 1.5); }
     c.fillStyle = p.conv ? "#c0661e" : "#1d2026"; c.textAlign = "left"; c.fillText(nome, lx + wn + 4, ly + tam + 1.5);
     if (p.capitao) { c.beginPath(); c.arc(lx + lw, ly, 7, 0, 7); c.fillStyle = "#f4cf63"; c.fill(); c.fillStyle = "#1d2026"; c.textAlign = "center"; c.font = fonte(900, 8.5); c.fillText("C", lx + lw, ly + 3); }
   };
-  for (const T of times) for (const o of pontosTime(T, dois ? "dois" : "um")) jogador(o.p, COR_TIME[T.time], px(o.x), py(o.y), dois ? 17 : 21);
+  for (const T of times) for (const o of pontosTime(T, dois ? "dois" : "um")) jogador(o.p, COR_TIME[T.time], px(o.x), py(o.y), dois ? 17 : 28);
   // banco na lateral
   const banco = (T, y0, alto) => {
     const lista = T.banco; c.fillStyle = "rgba(255,255,255,.08)"; r(BX, y0, 64, alto, 8); c.fill();
