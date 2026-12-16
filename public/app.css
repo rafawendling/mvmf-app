@@ -705,3 +705,7 @@ label.btn{display:inline-block;cursor:pointer}
 .pl-ops{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .pl-op{border:2px solid #e9edf2;background:#fff;border-radius:10px;padding:9px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .pl-op.on{border-color:#2f6fb5;background:#eaf2fb}
+
+.capbox{display:block;width:100%;text-align:left;border:2px dashed #f4cf63;background:#fffbea;border-radius:9px;padding:7px 9px;font:inherit;font-size:12.5px;font-weight:700;margin:6px 0;cursor:pointer;color:var(--ink,#1d2026)}
+.capbox.vazio{border-color:#d5d9e0;background:#fafbfc;color:#6b7280;font-weight:600}
+.capbox.alvo{border-color:#2f6fb5;background:#eaf2fb;color:#1d4f88;font-weight:800}

@@ -75,14 +75,20 @@ const SR = (() => {
     const somaL = linha.reduce((s, j) => s + nota(j), 0);
     return { linha: linha.length, soma: somaL, media: linha.length ? somaL / linha.length : 0, gol: t.gol.length ? nota(t.gol[0]) : null };
   }
+  /* capitão (opcional): precisa estar no time */
+  const capDe = nome => { const id = E.cap?.[nome]; return id && E.times[id]?.time === nome ? id : null; };
+  const nomeC = (j, nome) => esc(j.nome) + (capDe(nome) === j.id ? `<span class="cc" title="Capitão">C</span>` : "");
   function cartaoTime(nome) {
     const t = timeLista(nome), f = forca(nome), k = nome.toLowerCase(), media = mediaNotas(E.presentes);
     const cab = (papel, txt) => `<button class="papel ${E.sel != null ? "alvo" : ""}" onclick="SR.mover('${nome}','${papel}')">${txt}${E.sel != null ? " ← mover para cá" : ""}</button>`;
     const item = j => `<button class="sj ${E.sel === j.id ? "sel" : ""} ${j.tipo === "Convidado" ? "conv" : ""}" onclick="SR.tocar(${j.id})">
-        <span>${esc(j.nome)}</span><small>${ABREV[j.pos_principal] || ""}${j.nota_sorteio == null ? " · média" : ""} · ${n1(j.nota_sorteio ?? media)}</small></button>`;
+        <span>${nomeC(j, nome)}</span><small>${ABREV[j.pos_principal] || ""}${j.nota_sorteio == null ? " · média" : ""} · ${n1(j.nota_sorteio ?? media)}</small></button>`;
     return `<div class="card time-card ${k}">
       <h3>${nome} <small>força ${n1(f.soma)} · média ${n1(f.media)}</small></h3>
       ${cab("gol", "🧤 Goleiro")}${t.gol.map(item).join("") || '<div class="vazio">Sem goleiro: toque em um jogador e depois em “🧤 Goleiro”.</div>'}
+      ${(() => { const c = capDe(nome), alvo = E.sel != null && E.times[E.sel]?.time === nome;
+        return `<button class="capbox ${c ? "" : "vazio"} ${alvo ? "alvo" : ""}" onclick="SR.capitao('${nome}')">Ⓒ ${c ? `Capitão: <b>${esc(jog(c).nome)}</b><span class="cc">C</span>${alvo ? " ← trocar" : ""}`
+          : alvo ? "Capitão ← tornar capitão" : "Capitão (opcional) — toque num jogador e aqui"}</button>`; })()}
       ${cab("titular", `Titulares (${t.titulares.length})`)}${t.titulares.map(item).join("")}
       ${cab("reserva", `Reservas (${t.reservas.length})`)}${t.reservas.map(item).join("") || '<div class="vazio">—</div>'}
     </div>`;
@@ -123,8 +129,9 @@ const SR = (() => {
   function textoWhats() {
     const bloco = (nome, emoji) => {
       const t = timeLista(nome);
-      return `${emoji} *${nome.toUpperCase()}*\n🧤 ${t.gol.map(j => j.nome).join(", ") || "—"}\n` +
-        `*Titulares:* ${t.titulares.map(j => j.nome).join(", ")}\n*Reservas:* ${t.reservas.map(j => j.nome).join(", ") || "—"}`;
+      const n = j => j.nome + (capDe(nome) === j.id ? " (C)" : "");
+      return `${emoji} *${nome.toUpperCase()}*\n🧤 ${t.gol.map(n).join(", ") || "—"}\n` +
+        `*Titulares:* ${t.titulares.map(n).join(", ")}\n*Reservas:* ${t.reservas.map(n).join(", ") || "—"}`;
     };
     return `⚽ *Menos Velozes Mais Furiosos — ${fmt(E.data)}*\n\n${bloco("Azul", "🔵")}\n\n${bloco("Verde", "🟢")}`;
   }
@@ -174,10 +181,16 @@ const SR = (() => {
         t.titulares.forEach(j => E.times[j.id] = { time: nome, papel: "titular" });
         t.reservas.forEach(j => E.times[j.id] = { time: nome, papel: "reserva" });
       }
-      E.avisos = r.avisos; E.sel = null;
+      E.avisos = r.avisos; E.sel = null; E.cap = {};
       guardar(); render();
     },
     voltar() { E.times = null; guardar(); render(); },
+    capitao(time) {
+      E.cap = E.cap || {};
+      if (E.sel != null && E.times[E.sel]?.time === time) { E.cap[time] = E.cap[time] === E.sel ? null : E.sel; E.sel = null; }
+      else if (E.cap[time] && confirm("Tirar o capitão deste time?")) E.cap[time] = null;
+      guardar(); render();
+    },
     tocar(id) {
       if (E.sel == null) { E.sel = id; return render(); }
       if (E.sel !== id) { const a = E.times[E.sel], b = E.times[id]; E.times[E.sel] = b; E.times[id] = a; }
@@ -214,7 +227,7 @@ const SR = (() => {
         const papelOrdem = { gol: 0, titular: 1, reserva: 2 };
         const lista = nome => Object.entries(E.times).filter(([, v]) => v.time === nome)
           .sort(([a, va], [b, vb]) => papelOrdem[va.papel] - papelOrdem[vb.papel] || porPosicao(jog(+a), jog(+b))).map(([id, v]) => ({
-          nome: nomeId[id], goleiro: v.papel === "gol", titular: v.papel !== "reserva", camisa: camisa[id] ?? "", gols: 0, gc: 0, adv: false,
+          nome: nomeId[id], goleiro: v.papel === "gol", titular: v.papel !== "reserva", capitao: capDe(nome) === +id, camisa: camisa[id] ?? "", gols: 0, gc: 0, adv: false,
         }));
         await api("PUT", "/api/admin/jogos/" + E.data, { status: "escalado", azul: lista("Azul"), verde: lista("Verde") });
         await carregar(E.data);
