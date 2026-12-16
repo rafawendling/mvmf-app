@@ -88,6 +88,10 @@
   Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
 - Capitão (`participacoes.capitao`, opcional, um por time): escolhido no resultado do sorteio; selo C. Se a escalação chega sem
   o campo `capitao`, o capitão anterior é mantido.
+- Times do dia em campo (`public/js/campo.js`): formação padrão 1-3-2-1 (goleiro; defesa + 2 alas; 2 meias; 1 atacante),
+  encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria fora de posição, usa a alternativa de menor custo
+  (`FORMACOES`). Sempre 7 em campo: sobra vai para o banco, falta vira vaga vazia. Foto do cadastro no círculo, número da camisa,
+  selo C. Abas Azul/Verde na tela; PNG (canvas) com os dois times no mesmo campo ou de um time (`imagemCampo`).
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Foto do jogo (foto do grupo antes do jogo): tabela `fotos_jogo` (uma por jogo), `/api/foto-jogo/:jogo_id` (GET público;
   PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Aparece no detalhe do jogo em Jogos

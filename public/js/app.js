@@ -600,7 +600,8 @@ function renderTimesDoDia() {
       ${res.length ? `<div class="papel">Reservas</div><ul class="tl">${res.map(li).join("")}</ul>` : ""}</div>`;
   };
   alvo.innerHTML = `<p class="note">Jogo de ${d}/${m}/${y}. Convidados em <span class="conv">laranja</span>.</p>
-    ${blocoPrevisao(esc_.data)}<div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div>`;
+    ${blocoPrevisao(esc_.data)}${typeof renderCampoDia === "function" ? renderCampoDia(esc_) : ""}
+    <details class="cp-lista"><summary>Ver em lista</summary><div class="times">${time("Azul", "azul")}${time("Verde", "verde")}</div></details>`;
 }
 
 const TIPOS_REGRA = {

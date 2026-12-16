@@ -709,3 +709,28 @@ label.btn{display:inline-block;cursor:pointer}
 .capbox{display:block;width:100%;text-align:left;border:2px dashed #f4cf63;background:#fffbea;border-radius:9px;padding:7px 9px;font:inherit;font-size:12.5px;font-weight:700;margin:6px 0;cursor:pointer;color:var(--ink,#1d2026)}
 .capbox.vazio{border-color:#d5d9e0;background:#fafbfc;color:#6b7280;font-weight:600}
 .capbox.alvo{border-color:#2f6fb5;background:#eaf2fb;color:#1d4f88;font-weight:800}
+
+/* Times do dia em campo */
+.cp-tabs{display:flex;gap:6px;margin:4px 0 8px}.cp-tabs button{flex:1;border:0;border-radius:10px;padding:9px;font:inherit;font-weight:800;font-size:14px;background:#e9edf2;cursor:pointer}
+.cp-tabs button.on.az{background:#2f6fb5;color:#fff}.cp-tabs button.on.vd{background:#3f8f3a;color:#fff}
+.cp-arte{background:linear-gradient(160deg,#16325c,#0f2140);border-radius:16px;padding:12px 10px 12px;color:#fff}
+.cp-arte.vd{background:linear-gradient(160deg,#1d4a1b,#102a10)}
+.cp-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cp-hd img{width:34px;height:34px;border-radius:50%;background:#fff}
+.cp-hd b{font-size:17px;font-weight:900;letter-spacing:1px}.cp-hd span{margin-left:auto;font-weight:900;font-size:18px;color:#f4cf63}
+.cp-wrap{display:flex;gap:6px}
+.cp-campo{position:relative;flex:1;height:470px;border-radius:8px;overflow:hidden;background:repeating-linear-gradient(180deg,#3f9a3a 0 8.33%,#4aa844 8.33% 16.66%)}
+.cp-campo .ln{position:absolute;border:2px solid rgba(255,255,255,.75)}
+.cp-campo .ln.meia{width:84px;height:42px;margin-left:-42px;border-radius:0 0 42px 42px;border-top:0}
+.cp-campo .ln.circ{width:66px;height:66px;margin:-33px;border-radius:50%}
+.cp-pl{position:absolute;transform:translate(-50%,-50%);text-align:center;width:84px}
+.cp-pl .av{width:44px;height:44px;border-radius:50%;margin:0 auto;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;color:#fff;background:var(--c) center/cover no-repeat;box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.cp-pl.vazio .av{background:rgba(255,255,255,.25);border-style:dashed}
+.cp-pl .nm{display:inline-flex;align-items:center;margin-top:-5px;background:#fff;color:#1d2026;border-radius:5px;font-size:9.5px;font-weight:900;text-transform:uppercase;padding:2px 4px;box-shadow:0 1px 3px rgba(0,0,0,.3);white-space:nowrap;position:relative;max-width:90px;overflow:visible}
+.cp-pl .nm.conv{color:#c0661e}
+.cp-pl .nm i{font-style:normal;background:var(--c);color:#fff;border-radius:5px 0 0 5px;padding:2px 4px;margin:-2px 4px -2px -4px}
+.cp-pl .nm .c{position:absolute;right:-8px;top:-8px;width:15px;height:15px;border-radius:50%;background:#f4cf63;color:#1d2026;font-size:9px;line-height:15px}
+.cp-banco{width:66px;background:rgba(255,255,255,.08);border-radius:8px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.cp-banco .t{font-size:8.5px;font-weight:900;letter-spacing:1.5px;opacity:.75}
+.cp-banco .cp-pl{position:static;transform:none;width:64px}.cp-banco .cp-pl .av{width:34px;height:34px;font-size:13px}.cp-banco .cp-pl .nm{font-size:8px;max-width:64px;overflow:hidden}
+.cp-bts{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin:10px 0}
+.cp-lista summary{cursor:pointer;font-weight:700;color:var(--muted,#6b7280);font-size:13px;margin:6px 2px}
