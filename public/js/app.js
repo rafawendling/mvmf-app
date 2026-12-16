@@ -16,10 +16,10 @@ let EU = null;                    // quem entrou (null = visitante)
 let PERMS = new Set();            // permissões do perfil (ou do perfil Visitante)
 const temPerm = (...ks) => !!(EU && EU.admin) || ks.some(k => PERMS.has(k));
 const ESTATISTICAS = ["classif", "goleiros", "completo", "destaques", "jogos", "hoje"];
-const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "lista", "placar", "fin", "conta", "entrar", "admin"];
+const ABAS = ["inicio", ...ESTATISTICAS, "cards", "votar", "presenca", "lista", "placar", "churrasco", "fin", "conta", "entrar", "admin"];
 const ABAS_STATS = [["classif", "🏆 Classificação"], ["destaques", "📊 Destaques"], ["jogos", "🗓️ Jogos"], ["completo", "📋 Ranking"], ["goleiros", "🧤 Goleiros"]];
 const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "Ranking completo", destaques: "Destaques", jogos: "Jogos",
-  hoje: "Times do dia", cards: "Cards", votar: "Votar", lista: "Lista do próximo jogo", placar: "Placar ao vivo", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
+  hoje: "Times do dia", cards: "Cards", votar: "Votar", lista: "Lista do próximo jogo", placar: "Placar ao vivo", churrasco: "Churrasco", fin: "Financeiro", conta: "Minha conta", entrar: "Entrar", admin: "Administração" };
 
 /* ---------------------------------------------------------------- navegação */
 function podeAba(t) {
@@ -31,6 +31,7 @@ function podeAba(t) {
   if (t === "lista") return podeOrganizar();
   if (t === "fin") return finLigado();
   if (t === "placar") return !!botaoPlacar();
+  if (t === "churrasco") return churrascoLigado() && (temPerm("churrasco") || !!CH.d?.churrasco);
   if (t === "admin") return !!EU && abasAdmin().length > 0;
   return true;
 }
@@ -55,6 +56,7 @@ function abrirAba(t, sub) {
   if (t === "presenca") renderPresencaApp();
   if (t === "lista") renderListaOrg();
   if (t === "fin") renderFin();
+  if (t === "churrasco") renderChurrasco();
   if (t === "placar") renderPlacar(); else if (typeof pararPlacar === "function") pararPlacar();
 }
 
@@ -85,7 +87,7 @@ function renderInicio() {
   const ultimo = jogos.filter(j => j.status === "finalizado").sort((a, b) => b.data.localeCompare(a.data))[0];
   const pl = ultimo ? placarJogo(ultimo) : null;
   // bloco de presença acima de tudo (só na tela inicial)
-  $("#topo-pres").innerHTML = topoPresenca();
+  $("#topo-pres").innerHTML = topoPresenca() + (churrascoLigado() ? topoChurrasco() : "");
   // faixa no cabeçalho: times publicados ou último jogo
   $("#hero-info").innerHTML = escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
     : ultimo ? `<div class="hi"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b></div>` : "";
@@ -99,6 +101,7 @@ function renderInicio() {
   const org = [];
   if (podeOrganizar()) org.push(bt("📋", "Lista do próximo jogo", resumoLista(), PR.dados.lista.situacao === "nao_aberta" ? "prAbrirAgora()" : "abrirAba('lista')", "org largo"));
   if (abasAdmin().some(a => a[0] === "sorteio")) org.push(bt("🎲", "Sorteio", podeOrganizar() ? "Leva a lista junto" : "Sortear e publicar os times", "abrirAba('admin','sorteio')"));
+  if (churrascoLigado() && temPerm("churrasco")) org.push(bt("🍖", "Churrasco", CH.d?.churrasco ? `${dm(CH.d.churrasco.data)} · ${CH.d.calc.n} vão` : "Marcar o churrasco pós-jogo", "abrirAba('churrasco')"));
   if (bp && podeMarcar()) org.push(bt("⏱️", "Placar ao vivo", DADOS?.ao_vivo ? "Jogo em andamento" : bp.s, "abrirAba('placar')", DADOS?.ao_vivo ? "vivo" : ""));
   // agora
   const agora = [];
@@ -185,7 +188,7 @@ async function etapaLogin(promessa) {
   try {
     const r = await promessa;
     Object.assign(LOGIN, { etapa: r.etapa, nome: r.nome || LOGIN.nome, jogadores: r.jogadores || [], msg: "" });
-    if (r.etapa === "ok") { await carregarEu(); await iniciarEstatisticas(); abrirAba("inicio"); return; }
+    if (r.etapa === "ok") { await carregarEu(); await iniciarEstatisticas(); await carregarChurrasco(); abrirAba("inicio"); return; }
   } catch (e) { LOGIN.msg = e.message; LOGIN.msgTipo = "err"; }
   renderEntrar();
 }
@@ -707,5 +710,6 @@ async function admLog(c) {
 (async () => {
   await carregarEu();   // já traz a lista de presença
   await iniciarEstatisticas();
+  await carregarChurrasco();
   abrirAba(location.hash.slice(1) || "inicio");
 })();

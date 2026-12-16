@@ -27,6 +27,7 @@ export const PERMISSOES = [
   ["placar_vivo", "Placar ao vivo", "Jogo da semana"],
   ["lancar_jogos", "Lançar e editar jogos", "Jogo da semana"],
   ["foto_jogo", "Enviar a foto do grupo antes do jogo", "Jogo da semana"],
+  ["churrasco", "Organizar o churrasco (lista, convidados, gastos e acerto)", "Jogo da semana"],
   ["votar", "Votar nas rodadas e nos atributos (fixos que jogaram)", "Votação e cards"],
   ["votacoes", "Abrir e encerrar votações e avaliações", "Votação e cards"],
   ["cards_todos", "Ver todos os cards, mesmo antes de liberar", "Votação e cards"],
@@ -189,6 +190,7 @@ async function rotear(req, env, url) {
     if (m === "PUT") return salvarFotoJogo(env, u, +seg[2], await corpo(req));
     if (m === "DELETE") return excluirFotoJogo(env, u, +seg[2]);
   }
+  if (seg[1] === "churrasco") return rotaChurrasco(req, env, m, seg);
   if (m === "GET" && p === "/api/cards") return cards(req, env);
   if (seg[1] === "votacao") {
     const u = await exigir(req, env, "votar");
@@ -269,7 +271,7 @@ async function dadosPublicos(req, env) {
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
     env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, capitao, camisa, gols, gols_contra, advertencia, ordem, assistencias, defesas FROM participacoes"),
-    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes','modulo_placar')"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes','modulo_placar','modulo_churrasco')"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
     env.DB.prepare("SELECT l.jogo_id, l.tipo, l.jogador_id, l.time, l.minuto, l.tempo, l.ref_id, l.id FROM lances l JOIN jogos j ON j.id = l.jogo_id WHERE j.status = 'finalizado' ORDER BY l.id"),
     env.DB.prepare("SELECT id, data FROM jogos WHERE status = 'escalado' AND vivo_ativo = 1"),
@@ -286,7 +288,7 @@ async function dadosPublicos(req, env) {
     fotos_jogo: fotosJogo.results.map(f => ({ jogo_id: f.jogo_id, url: `/api/foto-jogo/${f.jogo_id}?v=${Date.parse(f.atualizado_em) || 0}`, por: f.por || "" })),
     ao_vivo: (config.modulo_placar ?? 1) === 1 ? vivo.results[0] || null : null,
     config: { min_presenca: config.min_presenca ?? 0.3, cards_publicos: config.cards_publicos ?? 0,
-      modulo_destaques: destaques ? 1 : 0, modulo_recordes: config.modulo_recordes ?? 1 },
+      modulo_destaques: destaques ? 1 : 0, modulo_recordes: config.modulo_recordes ?? 1, modulo_churrasco: config.modulo_churrasco ?? 0 },
   });
 }
 
@@ -560,6 +562,7 @@ export const TIPOS_NOTIF = [
   ["fila", "Entrei na lista (saí da fila)", true], ["times", "Times publicados", true], ["votacao", "Votação aberta", true],
   ["lembrete_voto", "Lembrete de votar antes de fechar", true], ["craque", "Craque e resumo da rodada", true],
   ["atributos", "Avaliação de atributos aberta", false], ["avisos", "Avisos do organizador", true],
+  ["churrasco", "Churrasco pós-jogo", true],
 ];
 const dataCurta = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
 const prefAtiva = (prefs, tipo) => { const p = JSON.parse(prefs || "{}"); return tipo in p ? !!p[tipo] : TIPOS_NOTIF.find(t => t[0] === tipo)?.[2] ?? true; };
@@ -1732,4 +1735,211 @@ async function adminReabrirCiclo(env, id, b) {
 async function avisarAtributos(env) {
   const f = await env.DB.prepare("SELECT id FROM jogadores WHERE ativo = 1 AND tipo = 'Fixo'").all();
   await notificar(env, f.results.map(x => x.id), "atributos", { titulo: "🃏 Avaliação de atributos aberta", corpo: "Avalie os atributos de quem você conhece. Vira o card de cada um.", url: "/#votar" });
+}
+
+
+/* ------------------------------------------------------------------ churrasco pós-jogo */
+const centavos = v => Math.round(v * 100) / 100;
+/* divisão: geral para todos e bebida só para quem bebe (ou valor fixo por pessoa); cada um paga a própria parte e a dos convidados que levou */
+export function calcularChurrasco(ch, pessoas, gastos, nomes = {}) {
+  const vao = pessoas.filter(p => p.vai);
+  const n = vao.length, nb = vao.filter(p => p.bebe).length;
+  const soma = l => centavos(l.reduce((a, g) => a + g.valor, 0));
+  const geral = soma(gastos.filter(g => g.tipo !== "bebida")), bebida = soma(gastos.filter(g => g.tipo === "bebida"));
+  const fixo = ch.modo === "fixo";
+  const ppGeral = fixo ? 0 : n ? (geral + (nb ? 0 : bebida)) / n : 0, ppBeb = fixo ? 0 : nb ? bebida / nb : 0;
+  const parte = p => fixo ? (ch.valor_fixo || 0) : ppGeral + (p.bebe && nb ? ppBeb : 0);
+  const grupos = new Map();
+  for (const p of vao) {
+    const resp = p.trazido_por || p.jogador_id || null, chave = resp ? "j" + resp : "p" + p.id;
+    if (!grupos.has(chave)) grupos.set(chave, { chave, jogador_id: resp, nome: resp ? nomes[resp] || "?" : p.nome, ids: [], valor: 0, pagos: [] });
+    const g = grupos.get(chave); g.ids.push(p.id); g.valor += parte(p); g.pagos.push(p.pago);
+  }
+  const lista = [...grupos.values()].map(g => ({ ...g, valor: centavos(g.valor),
+    pago: g.pagos.every(x => x === 2) ? 2 : g.pagos.some(x => x >= 1) ? 1 : 0, pagos: undefined }));
+  // acerto do rateio: quem comprou recebe o que pagou menos a própria parte
+  const pagou = {};
+  for (const g of gastos) if (g.pago_por) pagou[g.pago_por] = (pagou[g.pago_por] || 0) + g.valor;
+  const acerto = Object.entries(pagou).map(([id, v]) => {
+    const deve = lista.find(g => g.jogador_id === +id)?.valor || 0;
+    return { jogador_id: +id, nome: nomes[id] || "?", pagou: centavos(v), parte: deve, saldo: centavos(v - deve) };
+  }).sort((a, b) => b.saldo - a.saldo);
+  const total = centavos(geral + bebida), arrecadar = centavos(lista.reduce((a, g) => a + g.valor, 0));
+  return { n, nb, geral, bebida, total, arrecadar, pp_geral: centavos(ppGeral), pp_bebida: centavos(ppBeb),
+    quem_bebe: centavos(fixo ? ch.valor_fixo || 0 : ppGeral + (nb ? ppBeb : 0)), nao_bebe: centavos(fixo ? ch.valor_fixo || 0 : ppGeral), grupos: lista, acerto };
+}
+async function churrascoAtual(env, id) {
+  return id ? env.DB.prepare("SELECT * FROM churrascos WHERE id = ?").bind(id).first()
+    : env.DB.prepare("SELECT * FROM churrascos WHERE status = 'aberto' OR data >= date('now', '-4 day') ORDER BY data DESC LIMIT 1").first();
+}
+async function verChurrasco(env, u, id) {
+  const gestao = pode(u, "churrasco");
+  const ch = await churrascoAtual(env, id);
+  if (!ch) return json({ churrasco: null, gestao });
+  const [ps, gs, js] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM churrasco_pessoas WHERE churrasco_id = ? ORDER BY id").bind(ch.id),
+    env.DB.prepare("SELECT * FROM churrasco_gastos WHERE churrasco_id = ? ORDER BY id").bind(ch.id),
+    env.DB.prepare("SELECT id, nome FROM jogadores"),
+  ]);
+  const nomes = Object.fromEntries(js.results.map(j => [j.id, j.nome]));
+  const calc = calcularChurrasco(ch, ps.results, gs.results, nomes);
+  const pessoa = p => ({ id: p.id, jogador_id: p.jogador_id, nome: p.jogador_id ? nomes[p.jogador_id] : p.nome, trazido_por: p.trazido_por,
+    trazido_nome: p.trazido_por ? nomes[p.trazido_por] : null, vai: p.vai, bebe: p.bebe, ...(gestao ? { pago: p.pago } : {}) });
+  const meu = calc.grupos.find(g => g.jogador_id === u.id) || null;
+  const eu = ps.results.find(p => p.jogador_id === u.id);
+  return json({ gestao, churrasco: { ...ch, por_id: undefined }, calc: gestao ? calc : { ...calc, grupos: undefined, acerto: ch.status === "fechado" ? calc.acerto : [] },
+    pessoas: ps.results.filter(p => gestao || p.vai).map(pessoa),
+    gastos: gs.results.map(g => ({ id: g.id, descricao: g.descricao, valor: g.valor, tipo: g.tipo, pago_por: g.pago_por, pago_por_nome: g.pago_por ? nomes[g.pago_por] : null })),
+    eu: { respondeu: !!eu, vai: eu ? !!eu.vai : null, bebe: eu ? !!eu.bebe : true, grupo: meu,
+      convidados: ps.results.filter(p => p.trazido_por === u.id && !p.jogador_id).map(p => ({ id: p.id, nome: p.nome, bebe: !!p.bebe })) } });
+}
+async function rotaChurrasco(req, env, m, seg) {
+  const u = await usuarioDaSessao(req, env);
+  if (!u) falha(401, "Entre no app para continuar.");
+  const lig = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_churrasco'").first();
+  if (Number(lig?.valor ?? 0) !== 1) falha(404, "O churrasco está desligado.");
+  if (m === "GET" && !seg[2]) return verChurrasco(env, u);
+  if (seg[2] === "eu") {
+    const ch = await churrascoAtual(env);
+    if (!ch) falha(404, "Nenhum churrasco marcado.");
+    if (m === "POST" && seg[3] === "paguei") {
+      await env.DB.prepare("UPDATE churrasco_pessoas SET pago = 1 WHERE churrasco_id = ? AND pago = 0 AND (jogador_id = ?2 OR trazido_por = ?2)").bind(ch.id, u.id).run();
+      return verChurrasco(env, u, ch.id);
+    }
+    if (m === "POST") {
+      if (ch.status !== "aberto") falha(409, "A conta do churrasco já foi fechada. Fale com quem organiza.");
+      const b = await corpo(req);
+      const conv = (Array.isArray(b.convidados) ? b.convidados : []).map(c => ({ nome: String(c.nome || "").trim().slice(0, 40), bebe: c.bebe ? 1 : 0 })).filter(c => c.nome).slice(0, 5);
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO churrasco_pessoas (churrasco_id, jogador_id, vai, bebe, criado_em) VALUES (?1, ?2, ?3, ?4, ?5)
+          ON CONFLICT (churrasco_id, jogador_id) WHERE jogador_id IS NOT NULL DO UPDATE SET vai = ?3, bebe = ?4`).bind(ch.id, u.id, b.vai ? 1 : 0, b.bebe ? 1 : 0, agora()),
+        env.DB.prepare("DELETE FROM churrasco_pessoas WHERE churrasco_id = ? AND trazido_por = ? AND jogador_id IS NULL").bind(ch.id, u.id),
+        env.DB.prepare(`INSERT INTO churrasco_pessoas (churrasco_id, nome, trazido_por, vai, bebe, criado_em)
+          SELECT ?1, value->>'nome', ?2, 1, value->>'bebe', ?3 FROM json_each(?4)`).bind(ch.id, u.id, agora(), JSON.stringify(b.vai ? conv : [])),
+      ]);
+      return verChurrasco(env, u, ch.id);
+    }
+  }
+  if (seg[2] !== "admin") falha(404, "Rota não encontrada.");
+  if (!pode(u, "churrasco")) falha(403, "Seu perfil não organiza o churrasco.");
+  const id = +seg[3] || 0, acao = seg[4], sub = +seg[5] || 0;
+  if (!id && m === "POST") {
+    const b = await corpo(req);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.data || "")) falha(400, "Escolha a data.");
+    if (await env.DB.prepare("SELECT id FROM churrascos WHERE data = ?").bind(b.data).first()) falha(409, "Já tem churrasco nesse dia.");
+    const r = await env.DB.prepare("INSERT INTO churrascos (data, local, horas, modo, valor_fixo, pix, por_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(b.data, String(b.local || "").slice(0, 80) || null, Math.max(1, Math.min(12, +b.horas || 4)), b.modo === "fixo" ? "fixo" : "rateio",
+        b.modo === "fixo" ? Math.max(0, +b.valor_fixo || 0) : null, String(b.pix || "").slice(0, 120) || null, u.id, agora()).run();
+    await logar(env, u.id, "churrasco:marcou:" + b.data);
+    await notificar(env, null, "churrasco", { titulo: `🍖 Churrasco pós-jogo ${dataCurta(b.data)}`, corpo: "Vai no churrasco? Toque para responder.", url: "/#churrasco" }, "churrasco:" + b.data);
+    return verChurrasco(env, u, r.meta.last_row_id);
+  }
+  const ch = await churrascoAtual(env, id);
+  if (!ch) falha(404, "Churrasco não encontrado.");
+  const aberto = () => { if (ch.status !== "aberto") falha(409, "A conta já foi fechada. Reabra para mudar."); };
+  if (!acao && m === "PUT") {
+    aberto();
+    const b = await corpo(req);
+    await env.DB.prepare("UPDATE churrascos SET local = ?, horas = ?, modo = ?, valor_fixo = ?, pix = ? WHERE id = ?")
+      .bind(String(b.local || "").slice(0, 80) || null, Math.max(1, Math.min(12, +b.horas || 4)), b.modo === "fixo" ? "fixo" : "rateio",
+        b.modo === "fixo" ? Math.max(0, +b.valor_fixo || 0) : null, String(b.pix || "").slice(0, 120) || null, ch.id).run();
+    return verChurrasco(env, u, ch.id);
+  }
+  if (!acao && m === "DELETE") {
+    await cancelarFinChurrasco(env, u, ch.id);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM churrasco_pessoas WHERE churrasco_id = ?").bind(ch.id),
+      env.DB.prepare("DELETE FROM churrasco_gastos WHERE churrasco_id = ?").bind(ch.id),
+      env.DB.prepare("DELETE FROM churrascos WHERE id = ?").bind(ch.id),
+    ]);
+    return json({ ok: true });
+  }
+  if (acao === "pessoa") {
+    aberto();
+    const b = m === "DELETE" ? {} : await corpo(req);
+    if (m === "POST") {
+      const jid = +b.jogador_id || null, nome = String(b.nome || "").trim().slice(0, 40);
+      if (!jid && !nome) falha(400, "Escolha o jogador ou escreva o nome do convidado.");
+      if (jid) await env.DB.prepare(`INSERT INTO churrasco_pessoas (churrasco_id, jogador_id, vai, bebe, criado_em) VALUES (?1, ?2, 1, ?3, ?4)
+          ON CONFLICT (churrasco_id, jogador_id) WHERE jogador_id IS NOT NULL DO UPDATE SET vai = 1, bebe = ?3`).bind(ch.id, jid, b.bebe ? 1 : 0, agora()).run();
+      else await env.DB.prepare("INSERT INTO churrasco_pessoas (churrasco_id, nome, trazido_por, vai, bebe, criado_em) VALUES (?, ?, ?, 1, ?, ?)")
+        .bind(ch.id, nome, +b.trazido_por || null, b.bebe ? 1 : 0, agora()).run();
+    }
+    if (m === "PUT" && sub) await env.DB.prepare("UPDATE churrasco_pessoas SET vai = COALESCE(?, vai), bebe = COALESCE(?, bebe) WHERE id = ? AND churrasco_id = ?")
+      .bind(b.vai == null ? null : b.vai ? 1 : 0, b.bebe == null ? null : b.bebe ? 1 : 0, sub, ch.id).run();
+    if (m === "DELETE" && sub) await env.DB.prepare("DELETE FROM churrasco_pessoas WHERE id = ? AND churrasco_id = ?").bind(sub, ch.id).run();
+    return verChurrasco(env, u, ch.id);
+  }
+  if (acao === "gasto") {
+    aberto();
+    if (m === "POST") {
+      const b = await corpo(req), valor = centavos(+String(b.valor).replace(",", "."));
+      if (!String(b.descricao || "").trim() || !(valor > 0)) falha(400, "Escreva o que foi comprado e o valor.");
+      await env.DB.prepare("INSERT INTO churrasco_gastos (churrasco_id, descricao, valor, tipo, pago_por, criado_em) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(ch.id, String(b.descricao).trim().slice(0, 60), valor, b.tipo === "bebida" ? "bebida" : "geral", +b.pago_por || null, agora()).run();
+    }
+    if (m === "DELETE" && sub) await env.DB.prepare("DELETE FROM churrasco_gastos WHERE id = ? AND churrasco_id = ?").bind(sub, ch.id).run();
+    return verChurrasco(env, u, ch.id);
+  }
+  if (acao === "pago" && m === "PUT") {
+    const b = await corpo(req), pago = b.pago ? 2 : 0;
+    const ps = (await env.DB.prepare("SELECT * FROM churrasco_pessoas WHERE churrasco_id = ? AND vai = 1").bind(ch.id).all()).results;
+    const doGrupo = ps.filter(p => { const r = p.trazido_por || p.jogador_id; return (r ? "j" + r : "p" + p.id) === b.chave; });
+    if (!doGrupo.length) falha(404, "Pessoa não encontrada.");
+    await env.DB.prepare("UPDATE churrasco_pessoas SET pago = ? WHERE id IN (SELECT value FROM json_each(?))").bind(pago, JSON.stringify(doGrupo.map(p => p.id))).run();
+    if (ch.status === "fechado" && ch.destino === "caixa") await receitaGrupoCaixa(env, u, ch, b.chave);
+    return verChurrasco(env, u, ch.id);
+  }
+  if (acao === "fechar" && m === "POST") {
+    aberto();
+    const b = await corpo(req), destino = b.destino === "caixa" ? "caixa" : "rateio";
+    await env.DB.prepare("UPDATE churrascos SET status = 'fechado', destino = ?, fechado_em = ? WHERE id = ?").bind(destino, agora(), ch.id).run();
+    const ch2 = await churrascoAtual(env, ch.id);
+    if (destino === "caixa") {
+      const cat = await env.DB.prepare("SELECT id FROM fin_categorias WHERE nome = 'Churrasco' AND tipo = 'despesa'").first();
+      const gs = (await env.DB.prepare("SELECT * FROM churrasco_gastos WHERE churrasco_id = ?").bind(ch.id).all()).results;
+      for (const g of gs) {
+        const r = await env.DB.prepare(`INSERT INTO fin_lancamentos (tipo, data, valor, jogador_id, categoria_id, descricao, pago, por_id, criado_em)
+          VALUES ('despesa', ?, ?, ?, ?, ?, 1, ?, ?)`).bind(ch.data, g.valor, g.pago_por, cat?.id || null, `Churrasco ${dataCurta(ch.data)} · ${g.descricao}`, u.id, agora()).run();
+        await env.DB.prepare("UPDATE churrasco_gastos SET fin_id = ? WHERE id = ?").bind(r.meta.last_row_id, g.id).run();
+      }
+      const ps = (await env.DB.prepare("SELECT * FROM churrasco_pessoas WHERE churrasco_id = ? AND vai = 1 AND pago = 2").bind(ch.id).all()).results;
+      for (const k of new Set(ps.map(p => { const r = p.trazido_por || p.jogador_id; return r ? "j" + r : "p" + p.id; }))) await receitaGrupoCaixa(env, u, ch2, k);
+    }
+    // cada um recebe a própria parte
+    const v = JSON.parse(await (await verChurrasco(env, u, ch.id)).text());
+    for (const g of v.calc.grupos) if (g.jogador_id && g.valor > 0) await notificar(env, [g.jogador_id], "churrasco",
+      { titulo: `🍖 Conta do churrasco ${dataCurta(ch.data)}`, corpo: `Sua parte: R$ ${g.valor.toFixed(2).replace(".", ",")}. Toque para ver o Pix.`, url: "/#churrasco" }, `churrasco-conta:${ch.id}:${g.jogador_id}`);
+    await logar(env, u.id, "churrasco:fechou:" + ch.data + ":" + destino);
+    return verChurrasco(env, u, ch.id);
+  }
+  if (acao === "reabrir" && m === "POST") {
+    await cancelarFinChurrasco(env, u, ch.id);
+    await env.DB.prepare("UPDATE churrascos SET status = 'aberto', destino = NULL, fechado_em = NULL WHERE id = ?").bind(ch.id).run();
+    return verChurrasco(env, u, ch.id);
+  }
+  falha(404, "Rota não encontrada.");
+}
+/* caixa do time: o pagamento confirmado de um grupo vira receita (e sai se desmarcar) */
+async function receitaGrupoCaixa(env, u, ch, chave) {
+  const v = JSON.parse(await (await verChurrasco(env, u, ch.id)).text());
+  const g = v.calc.grupos.find(x => x.chave === chave); if (!g) return;
+  const dono = await env.DB.prepare("SELECT id, fin_id FROM churrasco_pessoas WHERE id = ?").bind(g.ids[0]).first();
+  if (dono.fin_id) await env.DB.prepare("UPDATE fin_lancamentos SET cancelado_em = ?, cancelado_por = ? WHERE id = ? AND cancelado_em IS NULL").bind(agora(), u.id, dono.fin_id).run();
+  let fin = null;
+  if (g.pago === 2 && g.valor > 0) {
+    const cat = await env.DB.prepare("SELECT id FROM fin_categorias WHERE nome = 'Churrasco' AND tipo = 'receita'").first();
+    const r = await env.DB.prepare(`INSERT INTO fin_lancamentos (tipo, data, valor, jogador_id, categoria_id, descricao, pago, por_id, criado_em)
+      VALUES ('receita', ?, ?, ?, ?, ?, 1, ?, ?)`).bind(ch.data, g.valor, g.jogador_id, cat?.id || null, `Churrasco ${dataCurta(ch.data)} · ${g.nome}`, u.id, agora()).run();
+    fin = r.meta.last_row_id;
+  }
+  await env.DB.prepare("UPDATE churrasco_pessoas SET fin_id = ? WHERE id = ?").bind(fin, dono.id).run();
+}
+async function cancelarFinChurrasco(env, u, chId) {
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE fin_lancamentos SET cancelado_em = ?1, cancelado_por = ?2 WHERE cancelado_em IS NULL AND id IN
+      (SELECT fin_id FROM churrasco_gastos WHERE churrasco_id = ?3 AND fin_id IS NOT NULL UNION SELECT fin_id FROM churrasco_pessoas WHERE churrasco_id = ?3 AND fin_id IS NOT NULL)`).bind(agora(), u.id, chId),
+    env.DB.prepare("UPDATE churrasco_gastos SET fin_id = NULL WHERE churrasco_id = ?").bind(chId),
+    env.DB.prepare("UPDATE churrasco_pessoas SET fin_id = NULL WHERE churrasco_id = ?").bind(chId),
+  ]);
 }

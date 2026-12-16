@@ -92,6 +92,13 @@
   encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria fora de posição, usa a alternativa de menor custo
   (`FORMACOES`). Sempre 7 em campo: sobra vai para o banco, falta vira vaga vazia. Foto do cadastro no círculo, número da camisa,
   selo C. Abas Azul/Verde na tela; PNG (canvas) com os dois times no mesmo campo ou de um time (`imagemCampo`).
+- Churrasco pós-jogo (`modulo_churrasco`, desligado por padrão; `public/js/churrasco.js`, rotas `/api/churrasco`): só existe quando
+  alguém com a permissão `churrasco` (Organizador já tem) marca (`churrascos`, um por data). Lista própria em `churrasco_pessoas`
+  (jogador do time ou nome livre de fora; `trazido_por` = quem leva e paga a parte do convidado; `bebe`; `pago` 0 falta, 1 avisou, 2 confirmado).
+  Gastos em `churrasco_gastos` (`geral` para todos, `bebida` só para quem bebe; `pago_por`). Divisão em `calcularChurrasco`
+  (ou valor fixo por pessoa). Fechar a conta: rateio direto (acerto: quem comprou recebe o que pagou menos a própria parte) ou
+  caixa do time (gastos viram despesas e pagamentos confirmados viram receitas na categoria Churrasco; reabrir cancela).
+  Faixa "Vai no churrasco?" na tela inicial; sugestão de compra (`churrascometro`) e texto para o WhatsApp.
 - Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
 - Foto do jogo (foto do grupo antes do jogo): tabela `fotos_jogo` (uma por jogo), `/api/foto-jogo/:jogo_id` (GET público;
   PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Aparece no detalhe do jogo em Jogos

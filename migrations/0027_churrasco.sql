@@ -1,0 +1,8 @@
+-- Churrasco pós-jogo: lista própria (com convidados de fora), quem bebe, gastos (geral/bebida) e acerto
+CREATE TABLE IF NOT EXISTS churrascos (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL UNIQUE, local TEXT, horas INTEGER NOT NULL DEFAULT 4, modo TEXT NOT NULL DEFAULT 'rateio', valor_fixo REAL, pix TEXT, status TEXT NOT NULL DEFAULT 'aberto', destino TEXT, por_id INTEGER, criado_em TEXT NOT NULL, fechado_em TEXT);
+CREATE TABLE IF NOT EXISTS churrasco_pessoas (id INTEGER PRIMARY KEY AUTOINCREMENT, churrasco_id INTEGER NOT NULL REFERENCES churrascos(id) ON DELETE CASCADE, jogador_id INTEGER REFERENCES jogadores(id), nome TEXT, trazido_por INTEGER REFERENCES jogadores(id), vai INTEGER NOT NULL DEFAULT 1, bebe INTEGER NOT NULL DEFAULT 1, pago INTEGER NOT NULL DEFAULT 0, fin_id INTEGER, criado_em TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS churrasco_pessoa_unica ON churrasco_pessoas (churrasco_id, jogador_id) WHERE jogador_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS churrasco_gastos (id INTEGER PRIMARY KEY AUTOINCREMENT, churrasco_id INTEGER NOT NULL REFERENCES churrascos(id) ON DELETE CASCADE, descricao TEXT NOT NULL, valor REAL NOT NULL, tipo TEXT NOT NULL DEFAULT 'geral', pago_por INTEGER REFERENCES jogadores(id), fin_id INTEGER, criado_em TEXT NOT NULL);
+INSERT OR IGNORE INTO config (chave, valor, descricao) VALUES ('modulo_churrasco', '0', 'Churrasco pós-jogo');
+INSERT OR IGNORE INTO fin_categorias (nome, tipo) VALUES ('Churrasco', 'despesa'), ('Churrasco', 'receita');
+UPDATE perfis SET permissoes = json_insert(permissoes, '$[#]', 'churrasco') WHERE sistema = 'organizador' AND NOT EXISTS (SELECT 1 FROM json_each(perfis.permissoes) WHERE value = 'churrasco');
