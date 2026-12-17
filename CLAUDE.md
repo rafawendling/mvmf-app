@@ -1,114 +1,57 @@
-# Notas para quem mexer neste repositório
+# MVMF · mapa do repositório
 
-- App em português (pt-BR): textos, nomes de variáveis, rotas e tabelas em português.
-- Sem dependências npm em produção: Worker em JS puro (`src/index.js`), front-end em JS clássico sem build (`public/js`).
-  Os três scripts do front compartilham o escopo global (`$`, `esc`, `S`, `LC`, `API`).
-- Banco: Cloudflare D1 `mvmf` (id em `wrangler.jsonc`). Plano gratuito: até 50 consultas por requisição e
-  100 parâmetros por consulta — para gravar listas use `json_each(?)` com um JSON, como em `adminSalvarJogo`.
-- Mudanças no banco = nova migração em `migrations/` + `npx wrangler d1 migrations apply mvmf --remote`.
-- Regras de negócio que o grupo definiu:
-  - Jogos de linha e jogos no gol são contados separadamente; rankings de jogadores usam só jogos na linha.
-  - Mínimo de presença (config `min_presenca`, padrão 30%) vale para todos os rankings; quem não atinge vai para o fim em cinza.
-  - Gol contra sempre tem autor (linha do jogador que fez). Placar = gols do time + gols contra do adversário.
-  - Votação: notas de 1 a 5, só fixos que jogaram votam, ninguém vota em si, voto anônimo, descarte de extremos configurável.
-    O envio das notas da rodada é definitivo (confirmação no app; o servidor recusa segundo envio).
-  - Convidados recebem votos e acumulam histórico, mas não votam.
-  - Posições: Goleiro, Defesa, Ala, Meio defensivo, Meio ofensivo, Atacante (principal e secundária), podem mudar.
-  - `joga_no_gol`: jogador de linha que às vezes vai para o gol (ex.: Gabriel). O goleiro de cada jogo é definido no dia.
-  - Sorteio: potes por nota geral, goleiros entram no sorteio, regras "nunca juntos"/"sempre juntos" (obrigatórias),
-    "sempre que possível separados" (`sp_separados`, custo 30: o equilíbrio nunca a quebra, só outras regras)
-    e "preferencialmente separados/juntos" (custo `peso_regra_preferencial`, quebradas se desequilibrarem os times);
-    também time fixo (sempre/preferencialmente no Azul ou Verde), grupo "nunca todos no mesmo time" e as opções
-    `rodizio_banco`, `dividir_convidados`, `equilibrar_atributos` (desligadas por padrão).
-  - Posições equilibradas no sorteio (`peso_posicao`): cada posição principal dividida entre os times; meio defensivo e
-    meio ofensivo contam separados e só se misturam quando não há par.
-  - Titulares/banco: primeiro quem jogou o jogo anterior (convidados por último); no empate, quem cobre uma posição que
-    nenhum titular cobre — nem como posição secundária — começa jogando (`definirTitulares`).
-  - Pé preferencial (`jogadores.pe`: Destro, Canhoto, Ambidestro): aparece no card e desempata o sorteio dividindo os canhotos (`peso_pe`).
-- Nota geral (0–99) calculada em `src/nota.js`: votação (atributos + notas das rodadas encerradas) e números dos jogos;
-  atributos pesam conforme a posição principal (padrão em `PESOS_POSICAO`, ajustável nas chaves `pp_<posição>_<atributo>`,
-  liga/desliga em `atributos_por_posicao`); números dos jogos dos últimos 12 meses antes de cada jogo (janela móvel em
-  `numerosAte`, não zera na virada do ano): `num_peso_aproveitamento`/`num_peso_gols` (goleiro: `num_gol_*`);
-  a tela de Configurações fica em `public/js/config.js` (`CFG_GRUPOS`): cada item tem tipo de controle (liga/desliga, hora,
-  + e −, %, prazo = dia antes + hora, par = divisão entre duas chaves, imp = importância 0–3), texto explicativo e `se`
-  (só aparece com outra chave ligada); chave nova sem grupo cai em "Outras". Horas são salvas como HH:MM ("16" → "16:00");
-  votos de 1 a 5 viram 40 a 99; nota só conta com `votos_min` votos; nota inicial do admin (`nota_ajuste`) é só o ponto de partida.
-  O sorteio usa a nota geral convertida para 1–5. Cards só para fixos e convidados marcados (`card_convidado`). Quem vê (`cards_publicos`): 0 só o admin, 1 todos veem todos,
-  2 cada um vê só o seu (logado; `renderMeuCard`). No modo 2 o servidor manda só o próprio card completo e, dos craques, só os dados
-  do card de craque (`soCraque`, sem nota, faixa, atributos ou rodadas): o craque da rodada aparece para todos em 1 e 2.
-  Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.
-- Craque da rodada: maior média do grupo após a votação encerrar (empate: todos; mínimo de max(3, `votos_min`) votos), calculado em `craquesDasRodadas`;
-  conta como estatística (Destaques, ficha), aparece em Jogos e no topo de Cards e gera PNG (canvas) para o WhatsApp.
-  O card do craque não mostra nota geral nem atributos (e não vira): nota da rodada no canto e quadros do jogo (gols ou sofridos, placar, votos).
-- Avaliação de atributos pode ser reaberta (mantém as notas). Ao encerrar, as notas são copiadas para `atributos_encerrados`;
-  enquanto reaberta, os cards usam essa cópia.
-- Perfis de acesso (tabela `perfis`, `acessos.perfil_id`): permissões em `PERMISSOES` (index.js); perfil `admin` pode tudo,
-  `visitante` vale sem login (só `estatisticas`/`cards`). Rotas /api/admin checam a permissão em `PERM_ADMIN`/`PERM_ADMIN_LEITURA`.
-  No front, `temPerm()` decide os botões da tela inicial (`renderInicio`) e as abas da administração (`ABAS_ADMIN`):
-  botão sem permissão ou de recurso desligado não aparece. Cada um envia a própria foto em Minha conta (`/api/minha/foto`).
-- Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` (ajustes de um jogo só); próximo jogo por
-  `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
-  confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
-  Tela inicial: bloco "Você vai?" acima de tudo (`#topo-pres`, `topoPresenca`, só na tela inicial) vira faixa depois de responder.
-  A tela do jogador é simples (sem horários, "não vão" e "faltam responder" — o servidor só manda isso para `presenca_gerenciar`).
-  Quem organiza usa a aba `lista` (`renderListaOrg`): abrir/fechar agora (`abrirAgora`/`fecharAgora`), faltam responder
-  com um toque, lembrete manual (`/api/admin/listas/:data/lembrar`, notifica quem não respondeu e lista quem está sem
-  notificação para mandar no WhatsApp), vagas e prazos, WhatsApp e Sortear. Tela inicial em seções (Organização, Agora, Estatísticas, Meu,
-  Administração); as 5 estatísticas viram um botão só com abas (`ABAS_STATS`, `#abas-stats`). Cada botão de
-  administração abre só as abas do seu assunto (`GRUPOS_ADMIN` em app.js), com o nome dele no título.
-- Notificações (`modulo_notificacoes`, `src/push.js`): Web Push sem dependências (RFC 8291 + VAPID); chaves VAPID geradas
-  pelo próprio Worker na tabela `chaves` (nunca no repositório). `notificar()` põe na `notif_fila` só os aparelhos de quem quer o
-  tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez
-  (`processarFila`) via `ctx.waitUntil` e pelo cron de 1 minuto (`scheduled` → `tarefasAgendadas`: lista aberta, lembretes, craque).
-  Aparelho que responde 404/410 é apagado. No iPhone só funciona com o app instalado na tela de início. Service worker: `public/sw.js`.
-- Financeiro (`modulo_financeiro`, cálculos em `src/financeiro.js`, tela em `public/js/financeiro.js`): situação inicial
-  (`fin_data_corte`, `fin_caixa_inicial`, `fin_saldos_iniciais`: − atraso / + crédito até o corte); o app cobra a partir do mês
-  seguinte ao corte. Mensalidade por pessoa em `fin_mensalidades` (valor/situação ativa, suspensa, encerrada a partir de um mês).
-  O total pago quita primeiro a dívida mais antiga; sobra vira crédito; mês só atrasa depois do último dia. Lançamentos em
-  `fin_lancamentos` (mensalidade, convidado com valor livre, receita, despesa paga ou em aberto; cancelar = `cancelado_em`).
-  Categorias abertas em `fin_categorias`. Chaves `fin_*` ficam fora da tela de Configurações (Pix e início têm tela própria).
-  Permissões: `fin_propria` (própria situação + Pix), `fin_caixa` (caixa), `fin_todos` (mensalistas/atrasados), `fin_lancar`.
-- Destaques da rodada (`modulo_destaques`): artilheiro = mais gols no jogo (empate: todos); paredão = goleiro com a maior
-  nota da rodada (`paredoesDasRodadas` em nota.js). Recordes e conquistas (`modulo_recordes`) calculados no front (`recordes`,
-  `conquistas` em estatisticas.js). Período (mês/semestre/ano/tudo, `PER`): base = ano vigente (aparece mesmo sem jogos;
-  anteriores no seletor); `S` = período escolhido, `SA` = todos os jogos (Jogos e conquistas), `S12` = últimos 12 meses
-  (verso dos cards, `statsDoSite`); o mínimo de presença vale sobre os jogos do período.
-- Previsão e agenda (`modulo_previsao`, `modulo_agenda`): local em `jogo_local`/`jogo_lat`/`jogo_lon` (busca pelo nome ou endereço
-  no OpenStreetMap, com o geocoding do Open-Meteo como reserva); previsão do Open-Meteo para as horas do jogo, guardada no cache
-  por 30 min; aparece a partir de `previsao_dias` antes do jogo; o cron avisa quem organiza se a chuva passar de
-  `previsao_alerta_chuva`% (uma vez por jogo). `/api/agenda.ics` = evento semanal com lembrete. Resumo da rodada: PNG no
-  canvas (`public/js/resumo.js`), botão no detalhe de cada jogo em Jogos.
-- Placar ao vivo (`modulo_placar`, `public/js/placar.js`, rotas `/api/admin/placar/:data/...` e `/api/placar` para acompanhar):
-  só em jogo com times publicados (`escalado`). Cada lance (`lances`: gol, gol_contra, assistencia com `ref_id` do gol, defesa)
-  soma direto em `participacoes` (gols, gols_contra, assistencias, defesas); desfazer subtrai (e leva a assistência junto).
-  Cronômetro em `jogos.vivo_inicio`/`vivo_acumulado`; `vivo_ativo` = já começou (aparece "Ao vivo" para todos).
-  Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; só gols = um toque marca, segurar = gol contra.
-  Tempos (`jogos.vivo_etapa`: 1T → INT → 2T → FIM): "Encerrar 1º tempo" (guarda `vivo_seg1`), "Começar 2º tempo" (relógio zera),
-  "Encerrar 2º tempo" e só então "Confirmar e lançar o jogo" (finaliza e abre a votação); "Voltar" desfaz a etapa. Lances têm `tempo` (1/2).
-  Substituição (`placar_substituicao`, desligada por padrão): `participacoes.em_campo` (nulo = titular/goleiro) e tabela
-  `substituicoes`; só quem está em campo recebe lance; "Desfazer último" desfaz a substituição se ela for a mais recente.
-  Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
-- Capitão (`participacoes.capitao`, opcional, um por time): escolhido no resultado do sorteio; selo C. Se a escalação chega sem
-  o campo `capitao`, o capitão anterior é mantido.
-- Times do dia em campo (`public/js/campo.js`): campo inteiro (duas áreas e círculo central), formação padrão 1-3-2-1
-  (goleiro; defesa + 2 alas; 2 meias; 1 atacante), encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria
-  fora de posição, usa a alternativa de menor custo (`FORMACOES`: 1-2-3-1, 1-3-1-2, 1-2-2-2). Três meias nunca em linha
-  (`trianguloMeias`): com meia defensivo ele fica atrás; sem, o mais ofensivo fica adiantado. Sempre 7 em campo: sobra vai
-  para o banco, falta vira vaga vazia. Foto do cadastro ou avatar de silhueta na cor do time (`avatarCampo`), número da camisa
-  com borda branca, selo C. Visual sempre no fundo azul-escuro. Abas Azul/Verde na tela; PNG (canvas) com os dois times no
-  mesmo campo ou de um time (`imagemCampo`).
-- Churrasco pós-jogo (`modulo_churrasco`, desligado por padrão; `public/js/churrasco.js`, rotas `/api/churrasco`): só existe quando
-  alguém com a permissão `churrasco` (Organizador já tem) marca (`churrascos`, um por data). Lista própria em `churrasco_pessoas`
-  (jogador do time ou nome livre de fora; `trazido_por` = quem leva e paga a parte do convidado; `bebe`; `pago` 0 falta, 1 avisou, 2 confirmado).
-  Gastos em `churrasco_gastos` (`geral` para todos, `bebida` só para quem bebe; `pago_por`). Divisão em `calcularChurrasco`
-  (ou valor fixo por pessoa). Fechar a conta: rateio direto (acerto: quem comprou recebe o que pagou menos a própria parte) ou
-  caixa do time (gastos viram despesas e pagamentos confirmados viram receitas na categoria Churrasco; reabrir cancela).
-  Faixa "Vai no churrasco?" na tela inicial; sugestão de compra (`churrascometro`) e texto para o WhatsApp.
-- Fotos ficam na tabela `fotos` (base64, reduzidas no celular) e são servidas em `/api/foto/:id`.
-- Foto do jogo (foto do grupo antes do jogo): tabela `fotos_jogo` (uma por jogo), `/api/foto-jogo/:jogo_id` (GET público;
-  PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Aparece no detalhe do jogo em Jogos
-  (`blocoFotoJogo` em estatisticas.js: ver inteira, compartilhar, trocar/remover; input + label por causa do iPhone,
-  reduzida para 1600 px no celular) e, por opção, no topo do Resumo da rodada (`imagemResumo(R, comFoto)`).
-- Verso do card: números, últimas rodadas e Parcerias (`parceriasDoSite` em cards.js, últimos 12 meses): melhor dupla
-  (mais vitórias jogando junto), mais jogou junto e carrasco (mais derrotas contra); empate: em menos jogos; sem goleiros.
-- Antes de enviar: `npm test` e testar a tela com `npm run local`.
+App do time de futebol de sábado (Azul x Verde). Cloudflare Worker + D1 `mvmf`, plano gratuito.
+Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**: nada de segredo ou celular aqui.
+
+## Antes de abrir código
+- Regras de negócio e detalhes de cada módulo: `docs/regras-e-modulos.md`. Leia **só a seção** do módulo
+  (`grep -n "^## " docs/regras-e-modulos.md` e depois `sed -n 'início,fimp'`).
+- Arquivos grandes não se leem inteiros: `src/index.js` (~1.950 linhas) e `public/js/app.js` (~720).
+  Ache a função com `grep -n "function nome\|nome(" arquivo` e leia só o trecho com `sed -n`.
+
+## Mapa dos arquivos
+| Arquivo | O que faz |
+|---|---|
+| `src/index.js` | API inteira (Worker): rotas em `rotear()`, login/sessão, permissões (`PERMISSOES`, `PERM_ADMIN`), presença, notificações, placar, previsão, financeiro (rotas), jogadores, jogos, sorteio, cards, votação, churrasco, cron (`tarefasAgendadas`) |
+| `src/nota.js` | Nota geral 0–99, craque da rodada, paredão |
+| `src/financeiro.js` | Cálculos do financeiro (situação, mensalidades, caixa) |
+| `src/push.js` | Web Push sem dependências (VAPID, criptografia) |
+| `public/index.html` | Página única; carrega os scripts de `public/js` na ordem |
+| `public/js/app.js` | Estrutura geral: tela inicial, menus, perfis no front (`temPerm`), administração, Minha conta |
+| `public/js/estatisticas.js` | Rankings, Jogos, ficha, recordes, conquistas, foto do jogo |
+| `public/js/lancar.js` | Lançar jogo |
+| `public/js/motor-sorteio.js` / `sorteio.js` | Algoritmo do sorteio / tela do sorteio, capitão, WhatsApp |
+| `public/js/cards.js` | Cards estilo FIFA, verso, parcerias, card do craque |
+| `public/js/votar.js` | Votação pós-jogo e de atributos |
+| `public/js/presenca.js` | Presença e lista do próximo jogo |
+| `public/js/placar.js` | Placar ao vivo |
+| `public/js/campo.js` | Times do dia em campo (formações, PNG) |
+| `public/js/resumo.js` | Resumo da rodada em PNG |
+| `public/js/financeiro.js` | Tela do financeiro |
+| `public/js/churrasco.js` | Churrasco pós-jogo |
+| `public/js/config.js` | Tela de Configurações (`CFG_GRUPOS`) |
+| `public/js/notificacoes.js`, `public/sw.js` | Inscrição nas notificações e service worker |
+| `public/app.css` | Estilos |
+| `migrations/` | Esquema do D1, numerado (última: 0027) |
+| `test/` | Testes (`*.test.mjs`), banco simulado (`d1-local.mjs`), servidor local (`servidor-local.mjs`) |
+| `scripts/gerar_seed.py`, `dados/` | Importação dos jogos de 2026 (não mexer sem pedido) |
+
+## Convenções
+- Português em tudo: textos, variáveis, rotas, tabelas.
+- Sem dependências npm: Worker em JS puro; front em JS clássico, sem build. Os scripts do front dividem o escopo
+  global (`$`, `esc`, `S`, `LC`, `API`): nome novo global não pode repetir um existente.
+- D1 gratuito: até 50 consultas por requisição e 100 parâmetros por consulta. Para gravar listas, use `json_each(?)`
+  com um JSON (exemplo: `adminSalvarJogo`).
+- Banco: mudança = arquivo novo `migrations/000N_descricao.sql` (nunca editar migração antiga).
+- Configuração nova: chave na tabela `config` + item em `CFG_GRUPOS` (`public/js/config.js`) com texto explicativo.
+- Segredos (`ADMIN_CELULARES`, `SEGREDO`) ficam em Settings > Variables and Secrets da Cloudflare; chaves VAPID na tabela `chaves`.
+
+## Testar
+- `npm test` (Node 22+): 48 testes da API com banco simulado. Teste novo para cada regra nova.
+- `npm run local`: app em http://localhost:8787 com os dados de 2026 (admin: celular 51 99999-0000).
+
+## Publicar e conferir
+1. Migração nova: `npx wrangler d1 migrations apply mvmf --remote` (ou pelo conector Cloudflare) **antes** do push
+   do código que depende dela.
+2. `git push` no `main`: a Cloudflare publica sozinha.
+3. Conferir no endereço do app (recarregar; o service worker pode segurar a versão antiga por um instante).
