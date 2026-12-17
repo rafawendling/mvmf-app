@@ -778,3 +778,8 @@ label.btn{display:inline-block;cursor:pointer}
 .cp-campo{height:540px}.cp-campo .cp-pl .av{width:56px;height:56px;font-size:19px}.cp-campo .cp-pl .nm{font-size:10.5px}.cp-campo .cp-pl{width:96px}
 
 .cp-pl .nm i{border:1.5px solid #fff;border-radius:5px;margin:-4px 4px -4px -6px;padding:3px 5px;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+
+.vs-par div > span:first-child{flex:none}
+.vs-par b{display:flex;justify-content:flex-end;flex:1 1 auto;min-width:0;max-width:none;overflow:hidden}
+.vs-par .vs-pn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}.vs-par .vs-pv{flex:none;white-space:nowrap}
+.vs-par{grid-template-columns:minmax(0,1fr)}.vs-par div{min-width:0}

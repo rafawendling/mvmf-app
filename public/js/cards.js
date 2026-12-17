@@ -97,26 +97,24 @@ function parceriasDoSite(c) {
   const junto = {}, contra = {};
   for (const x of p.hist.filter(h => !!h.gol === !!c.goleiro)) for (const l of x.jogo.linhas) {
     if (!l.nome || l.nome === c.nome || l.gol) continue;
-    const o = ((l.time === x.time ? junto : contra)[l.nome] ||= { j: 0, pts: 0 });
-    o.j++; o.pts += x.res === "v" ? 3 : x.res === "e" ? 1 : 0;
+    const o = ((l.time === x.time ? junto : contra)[l.nome] ||= { j: 0, v: 0, d: 0 });
+    o.j++; if (x.res === "v") o.v++; if (x.res === "d") o.d++;
   }
-  const lst = m => Object.entries(m).map(([n, o]) => ({ n, j: o.j, ap: o.pts / (3 * o.j) }));
-  const MIN = 4;
-  return {
-    melhor: lst(junto).filter(o => o.j >= MIN).sort((a, b) => b.ap - a.ap || b.j - a.j)[0],
-    mais: lst(junto).sort((a, b) => b.j - a.j || b.ap - a.ap)[0],
-    carrasco: lst(contra).filter(o => o.j >= MIN).sort((a, b) => a.ap - b.ap || b.j - a.j)[0],
-  };
+  const lst = m => Object.entries(m).map(([n, o]) => ({ n, ...o }));
+  // melhor dupla = mais vitórias jogando junto; carrasco = mais derrotas contra (empate: em menos jogos)
+  const melhor = lst(junto).filter(o => o.v > 0).sort((a, b) => b.v - a.v || a.j - b.j)[0];
+  const carrasco = lst(contra).filter(o => o.d > 0).sort((a, b) => b.d - a.d || a.j - b.j)[0];
+  return { melhor, mais: lst(junto).sort((a, b) => b.j - a.j || b.v - a.v)[0], carrasco };
 }
 function blocoParcerias(c) {
   const P = parceriasDoSite(c);
   if (!P || !P.mais) return `<div class="vs-vazio">Poucos jogos ainda.</div>`;
-  const pc = v => Math.round(v * 100) + "%";
-  const li = (ic, t, sub, o, val) => `<div title="${sub}"><span>${ic} ${t}</span><b>${o ? `${esc(o.n)} · ${val(o)}` : "<i>poucos jogos</i>"}</b></div>`;
+  const n = (q, um, varios) => `${q} ${q === 1 ? um : varios}`;
+  const li = (ic, t, sub, o, val) => `<div title="${sub}"><span>${ic} ${t}</span><b>${o ? `<span class="vs-pn">${esc(o.n)}</span><span class="vs-pv">&nbsp;· ${val(o)}</span>` : "<i>—</i>"}</b></div>`;
   return `<div class="vs-par">
-    ${li("🤝", "Melhor dupla", "aproveitamento jogando junto", P.melhor, o => pc(o.ap))}
-    ${li("👥", "Mais jogou junto", "no mesmo time", P.mais, o => `${o.j} jogo${o.j === 1 ? "" : "s"}`)}
-    ${li("😈", "Carrasco", "pior aproveitamento contra", P.carrasco, o => pc(o.ap))}</div>`;
+    ${li("🤝", "Melhor dupla", "mais vitórias jogando no mesmo time", P.melhor, o => n(o.v, "vitória", "vitórias"))}
+    ${li("👥", "Mais jogou junto", "no mesmo time", P.mais, o => n(o.j, "jogo", "jogos"))}
+    ${li("😈", "Carrasco", "mais derrotas jogando contra", P.carrasco, o => n(o.d, "derrota", "derrotas"))}</div>`;
 }
 
 function versoCard(c) {

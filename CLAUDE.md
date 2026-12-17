@@ -108,5 +108,5 @@
   (`blocoFotoJogo` em estatisticas.js: ver inteira, compartilhar, trocar/remover; input + label por causa do iPhone,
   reduzida para 1600 px no celular) e, por opção, no topo do Resumo da rodada (`imagemResumo(R, comFoto)`).
 - Verso do card: números, últimas rodadas e Parcerias (`parceriasDoSite` em cards.js, últimos 12 meses): melhor dupla
-  (aproveitamento jogando junto), mais jogou junto e carrasco (pior aproveitamento contra); mínimo de 4 jogos, sem goleiros.
+  (mais vitórias jogando junto), mais jogou junto e carrasco (mais derrotas contra); empate: em menos jogos; sem goleiros.
 - Antes de enviar: `npm test` e testar a tela com `npm run local`.
