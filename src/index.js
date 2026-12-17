@@ -1444,11 +1444,18 @@ async function cards(req, env) {
   const adm = pode(u, "cards_todos");
   const podeVer = u ? pode(u, "cards") : (await permsVisitante(env)).has("cards");
   const n = await notasAtuais(env);
-  if (!adm && !(n.config.cards_publicos && podeVer)) return json({ publico: false });
+  // cards_publicos: 0 = só o administrador; 1 = todos veem todos; 2 = cada um vê só o seu (o craque da rodada aparece para todos)
+  const modo = adm ? 1 : !podeVer ? 0 : n.config.cards_publicos === 1 ? 1 : n.config.cards_publicos === 2 && u ? 2 : 0;
+  if (!modo) return json({ publico: false, modo: n.config.cards_publicos === 2 && !u ? "entrar" : undefined });
   const cad = new Map(n.cadastro.map(j => [j.id, j]));
   const temCard = j => j.ativo && (j.tipo === "Fixo" || j.card_convidado);
-  const lista = n.jogadores.filter(x => temCard(cad.get(x.id))).map(x => {
+  const craqueIds = new Set((n.craques || []).map(c => c.jogador_id));
+  const visivel = x => modo === 1 || x.id === u.id;
+  const lista = n.jogadores.filter(x => temCard(cad.get(x.id)) && (visivel(x) || craqueIds.has(x.id))).map(x => {
     const j = cad.get(x.id);
+    // de outro jogador, no modo "cada um o seu", vai só o necessário para o card de craque (sem nota, atributos e rodadas)
+    if (!visivel(x)) return { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, pe: j.pe, foto: j.foto,
+      goleiro: j.pos_principal === "Goleiro", overall: null, faixa: null, atributos: null, rodadas: [], serie: [], soCraque: true };
     const c = { id: j.id, nome: j.nome, tipo: j.tipo, pos1: j.pos_principal, pos2: j.pos_secundaria, pe: j.pe, foto: j.foto,
       goleiro: j.pos_principal === "Goleiro", overall: x.overall, faixa: x.faixa, atributos: x.atributos,
       votantesAtributos: x.votantesAtributos,
@@ -1458,7 +1465,7 @@ async function cards(req, env) {
     return c;
   });
   return json({
-    publico: !!n.config.cards_publicos, cards: lista, craque: n.craque, craquesUltima: n.craquesUltima, craques: n.craques,
+    publico: !!n.config.cards_publicos, modo: modo === 2 ? "meu" : "todos", cards: lista, craque: n.craque, craquesUltima: n.craquesUltima, craques: n.craques,
     faixas: { modo: n.config.cards_faixas ? "faixas" : "destaque", prata: n.config.faixa_prata ?? 65, ouro: n.config.faixa_ouro ?? 75, destaque: n.config.faixa_destaque ?? 85 },
     siglas: { linha: ATRIBUTOS_LINHA, gol: ATRIBUTOS_GOL },
   });

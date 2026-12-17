@@ -202,3 +202,36 @@ test("notas do administrador, dados do sorteio e titulares salvos", async () => 
   assert.equal(pub2.jogos.at(-1).status, "escalado");
   assert.ok(pub2.participacoes.some(p => p.titular === 0));
 });
+
+test("cards: só admin, cada um vê só o seu, todos veem todos", async () => {
+  const { chamar } = ambiente();
+  let r = await chamar("POST", "/api/auth/celular", { celular: "51999990000" });
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: r.corpo.jogadores.find(j => j.nome === "Rafael").id });
+  const ckAdm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  const { corpo: { jogadores } } = await chamar("GET", "/api/admin/jogadores", null, ckAdm);
+  const jair = jogadores.find(j => j.nome === "Jair");
+  await chamar("PUT", "/api/admin/jogadores/" + jair.id, { ...jair, celular: "51988887777" }, ckAdm);
+  await chamar("POST", "/api/auth/celular", { celular: "51988887777" });
+  await chamar("POST", "/api/auth/criar-pin", { celular: "51988887777", pin: "4321" });
+  await chamar("POST", `/api/admin/acessos/${jair.id}/aprovar`, null, ckAdm);
+  const ckJair = (await chamar("POST", "/api/auth/entrar", { celular: "51988887777", pin: "4321" })).cookie;
+  const ver = ck => chamar("GET", "/api/cards", null, ck).then(x => x.corpo);
+  await chamar("PUT", "/api/admin/config", { cards_publicos: "0" }, ckAdm);
+  assert.equal((await ver(ckJair)).cards, undefined);
+  assert.ok((await ver(ckAdm)).cards.length > 5);
+  await chamar("PUT", "/api/admin/config", { cards_publicos: "2" }, ckAdm);
+  let d = await ver(ckJair);
+  assert.equal(d.modo, "meu");
+  const completos = d.cards.filter(c => !c.soCraque);
+  assert.deepEqual(completos.map(c => c.nome), ["Jair"]);
+  // os outros que aparecem são só craques, sem nota, faixa, atributos nem rodadas
+  for (const c of d.cards.filter(c => c.soCraque)) {
+    assert.equal(c.overall, null); assert.equal(c.faixa, null); assert.equal(c.atributos, null); assert.deepEqual(c.rodadas, []);
+    assert.ok(d.craques.some(x => x.jogador_id === c.id));
+  }
+  assert.equal((await ver("")).cards, undefined);           // sem login não vê
+  assert.equal((await ver(ckAdm)).modo, "todos");            // admin vê todos
+  await chamar("PUT", "/api/admin/config", { cards_publicos: "1" }, ckAdm);
+  d = await ver(ckJair);
+  assert.equal(d.modo, "todos"); assert.ok(d.cards.filter(c => !c.soCraque).length > 5);
+});

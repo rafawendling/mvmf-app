@@ -33,7 +33,9 @@
   + e −, %, prazo = dia antes + hora, par = divisão entre duas chaves, imp = importância 0–3), texto explicativo e `se`
   (só aparece com outra chave ligada); chave nova sem grupo cai em "Outras". Horas são salvas como HH:MM ("16" → "16:00");
   votos de 1 a 5 viram 40 a 99; nota só conta com `votos_min` votos; nota inicial do admin (`nota_ajuste`) é só o ponto de partida.
-  O sorteio usa a nota geral convertida para 1–5. Cards só para fixos e convidados marcados (`card_convidado`); aparecem para todos com `cards_publicos = 1`.
+  O sorteio usa a nota geral convertida para 1–5. Cards só para fixos e convidados marcados (`card_convidado`). Quem vê (`cards_publicos`): 0 só o admin, 1 todos veem todos,
+  2 cada um vê só o seu (logado; `renderMeuCard`). No modo 2 o servidor manda só o próprio card completo e, dos craques, só os dados
+  do card de craque (`soCraque`, sem nota, faixa, atributos ou rodadas): o craque da rodada aparece para todos em 1 e 2.
   Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado (nota ≥ `faixa_destaque`); 1 → bronze/prata/ouro/destaque.
 - Craque da rodada: maior média do grupo após a votação encerrar (empate: todos; mínimo de max(3, `votos_min`) votos), calculado em `craquesDasRodadas`;
   conta como estatística (Destaques, ficha), aparece em Jogos e no topo de Cards e gera PNG (canvas) para o WhatsApp.

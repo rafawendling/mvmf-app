@@ -151,14 +151,16 @@ async function renderCards() {
   alvo.innerHTML = `<p class="note">Carregando…</p>`;
   let d;
   try { d = await carregarCards(true); } catch (e) { alvo.innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
-  if (!d.cards) { alvo.innerHTML = `<div class="card"><p class="note">Os cards ainda não foram liberados pelo administrador. Em breve!</p></div>`; return; }
+  if (!d.cards) { alvo.innerHTML = `<div class="card"><p class="note">${d.modo === "entrar" ? "Entre no app para ver o seu card." : "Os cards ainda não foram liberados pelo administrador. Em breve!"}</p></div>`; return; }
+  if (d.modo === "meu") return renderMeuCard(d, alvo);
   const f = CARDS.filtro;
-  let lista = d.cards.filter(c => f === "todos" || (f === "fixos" && c.tipo === "Fixo") || (f === "convidados" && c.tipo === "Convidado") || (f === "goleiros" && c.goleiro));
+  let lista = d.cards.filter(c => !c.soCraque).filter(c => f === "todos" || (f === "fixos" && c.tipo === "Fixo") || (f === "convidados" && c.tipo === "Convidado") || (f === "goleiros" && c.goleiro));
   lista.sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1) || a.nome.localeCompare(b.nome, "pt-BR"));
   const esc_ = window.innerWidth < 520 ? 0.52 : 0.62;
   const bt = (k, t) => `<button class="pill ${f === k ? "on" : ""}" onclick="CARDS.filtro='${k}';renderCards()">${t}</button>`;
   alvo.innerHTML = `
-    ${!d.publico ? `<div class="msg info">Só você (administrador) está vendo os cards. Para liberar para todos: Administração → Votações → Liberar cards.</div>` : ""}
+    ${!d.publico ? `<div class="msg info">Só você (administrador) está vendo os cards. Para liberar: Administração → Votações → Quem vê os cards.</div>`
+      : Number(DADOS?.config?.cards_publicos) === 2 ? `<div class="msg info">Os jogadores estão vendo só o próprio card. Você (administrador) vê todos.</div>` : ""}
     ${craquesHTML(d, d.craquesUltima || [], window.innerWidth < 520 ? 0.9 : 0.85, "Craque da última rodada")}
     <div class="filtros">${bt("todos", "Todos")}${bt("fixos", "Fixos")}${d.cards.some(c => c.tipo === "Convidado") ? bt("convidados", "Convidados") : ""}${bt("goleiros", "Goleiros")}</div>
     <p class="note">Toque em um card para ampliar. No card ampliado, toque para ver o verso.
@@ -167,6 +169,17 @@ async function renderCards() {
     <div class="cd-grade">${lista.map(c => `<div class="cd-item" onclick="abrirCard(${c.id})">${cardHTML(c, esc_).replace("onclick=\"this.classList.toggle('virado')\"", "")}</div>`).join("")}</div>`;
 }
 
+/* modo "cada um vê só o seu": o próprio card grande (toque para virar) e o craque da rodada */
+function renderMeuCard(d, alvo) {
+  const meu = d.cards.find(c => !c.soCraque);
+  const escala = Math.min(1.15, (window.innerWidth - 40) / 300);
+  const cr = meu && (d.craques || []).filter(x => x.jogador_id === meu.id).sort((a, b) => b.data.localeCompare(a.data))[0];
+  alvo.innerHTML = `${craquesHTML(d, d.craquesUltima || [], window.innerWidth < 520 ? 0.9 : 0.85, "Craque da última rodada")}
+    ${meu ? `<div class="card meu-card"><h3>🃏 Seu card</h3><p class="note">Toque no card para ver o verso.</p>
+      <div class="meu-card-box" id="meu-card-box">${cardHTML(meu, escala)}</div>
+      ${cr ? `<button class="btn ok peq cd-ver-cq" onclick="alternarCraque(this, ${meu.id}, ${cr.jogo_id}, ${escala}, document.getElementById('meu-card-box'))">⭐ Card de craque</button>` : ""}</div>`
+      : `<div class="card"><p class="note">Você ainda não tem card. Os cards são dos fixos e dos convidados escolhidos pelo administrador.</p></div>`}`;
+}
 function abrirCard(id) {
   const c = CARDS.dados.cards.find(x => x.id === id);
   const escala = Math.min(1.25, (window.innerWidth - 40) / 300, (window.innerHeight - 110) / 430);
@@ -185,16 +198,15 @@ function abrirCard(id) {
   document.body.appendChild(m);
 }
 /* troca, no card ampliado, entre o card normal e o de craque da rodada */
-function alternarCraque(bt, id, jogoId, escala) {
+function alternarCraque(bt, id, jogoId, escala, caixa) {
   const m = bt.closest(".cd-modal"), d = CARDS.dados;
   const vendoCraque = bt.dataset.cq === "1";
   const c = d.cards.find(x => x.id === id);
   const cr = (d.craques || []).find(x => x.jogador_id === id && x.jogo_id === jogoId);
-  m.querySelector(".cd-vista").innerHTML = vendoCraque ? cardHTML(c, escala) : cardHTML(cardCraque(d, cr), escala);
+  (caixa || m.querySelector(".cd-vista")).innerHTML = vendoCraque ? cardHTML(c, escala) : cardHTML(cardCraque(d, cr), escala);
   bt.dataset.cq = vendoCraque ? "0" : "1";
   bt.textContent = vendoCraque ? "⭐ Card de craque" : "🃏 Card normal";
-  m.querySelector(".cd-virar").hidden = !vendoCraque;
-  m.querySelector(".cd-env").hidden = vendoCraque;
+  if (m) { m.querySelector(".cd-virar").hidden = !vendoCraque; m.querySelector(".cd-env").hidden = vendoCraque; }
 }
 
 /* ---------- craque da rodada ---------- */

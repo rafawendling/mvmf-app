@@ -65,7 +65,7 @@ const CFG_GRUPOS = [
     { k: "revisao_atributos_meses", tipo: "num", t: "Repetir a avaliação a cada", d: "Só um lembrete para você fazer uma nova rodada de avaliação.", un: "meses", min: 1, max: 12 },
   ] },
   { t: "🃏 Cards", d: "Quem vê os cards e as cores de cada faixa de nota.", itens: [
-    { k: "cards_publicos", tipo: "tog", t: "Todos veem os cards", d: "Desligado: só o administrador vê (bom enquanto as notas ainda estão se ajustando)." },
+    { k: "cards_publicos", tipo: "seg", t: "Quem vê os cards", d: "Em qualquer opção liberada, o card do craque da rodada aparece para todos.", ops: [["0", "Só o administrador"], ["2", "Cada um vê só o seu"], ["1", "Todos veem todos"]] },
     { k: "cards_faixas", tipo: "seg", t: "Cores dos cards", ops: [["0", "Azul e verde + destaque"], ["1", "Bronze, prata, ouro + destaque"]] },
     { k: "faixa_destaque", tipo: "num", t: "Nota para o card destaque", d: "Card preto e dourado para quem tem nota geral igual ou maior.", un: "de 99", min: 40, max: 99 },
     { k: "faixa_ouro", tipo: "num", t: "Nota para o card ouro", un: "de 99", min: 40, max: 99, se: "cards_faixas" },

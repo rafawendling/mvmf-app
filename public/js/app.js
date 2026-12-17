@@ -24,7 +24,7 @@ const TITULOS = { classif: "Classificação", goleiros: "Goleiros", completo: "R
 /* ---------------------------------------------------------------- navegação */
 function podeAba(t) {
   if (ESTATISTICAS.includes(t)) return temPerm("estatisticas");
-  if (t === "cards") return temPerm("cards_todos") || (temPerm("cards") && !!DADOS?.config?.cards_publicos);
+  if (t === "cards") { const m = Number(DADOS?.config?.cards_publicos ?? 0); return temPerm("cards_todos") || (temPerm("cards") && (m === 1 || (m === 2 && !!EU))); }
   if (t === "votar") return !!EU && temPerm("votar") && EU.tipo === "Fixo";
   if (t === "conta") return !!EU;
   if (t === "presenca") return presencaLigada();
@@ -403,15 +403,18 @@ async function admVotacoes(c) {
   const convs = jg.jogadores.filter(j => j.ativo && j.tipo === "Convidado").sort((a, b) => b.jogos - a.jogos || a.nome.localeCompare(b.nome, "pt-BR"));
   const fixos = jg.jogadores.filter(j => j.ativo && j.tipo === "Fixo").length;
   const conf = Object.fromEntries(cfg.config.map(x => [x.chave, x.valor]));
-  const publico = conf.cards_publicos === "1";
+  const modoCards = ["0", "1", "2"].includes(conf.cards_publicos) ? conf.cards_publicos : "0";
   const fmt = iso => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   const dt = d => d.split("-").reverse().join("/");
   const sit = { aberta: '<span class="pill ok">aberta</span>', encerrada: '<span class="pill">encerrada</span>', sem: '<span class="pill">sem votação</span>' };
   const ciclo = v.ciclos[0];
   c.innerHTML = `
   <div class="card"><h3>Cards</h3>
-    <p class="note">${publico ? "Os cards estão <b>liberados para todos</b>." : "Os cards estão <b>visíveis só para você</b>. Confira as notas e as fotos antes de liberar."}</p>
-    <button class="btn ${publico ? "sec" : "ok"}" onclick="admCardsPublicos(${publico ? 0 : 1})">${publico ? "Esconder cards" : "Liberar cards para todos"}</button>
+    <p class="note">Quem vê os cards. Em qualquer opção liberada, o card do craque da rodada aparece para todos.</p>
+    <div class="cfg-seg cd-vis">${[["0", "Só o administrador"], ["2", "Cada um vê só o seu"], ["1", "Todos veem todos"]].map(([v, t]) =>
+      `<button class="${modoCards === v ? "on" : ""}" onclick="admCardsPublicos(${v})">${t}</button>`).join("")}</div>
+    <p class="note">${modoCards === "0" ? "Agora: <b>só você</b> vê os cards. Confira as notas e as fotos antes de liberar."
+      : modoCards === "2" ? "Agora: cada jogador vê <b>só o próprio card</b> (precisa entrar no app)." : "Agora: os cards estão <b>liberados para todos</b>."}</p>
     <button class="btn sec" onclick="abrirAba('cards')">Ver cards</button>
     <h4>Quem tem card</h4>
     <p class="note">Os ${fixos} fixos têm card. Marque os convidados que jogam com frequência para eles terem card também
