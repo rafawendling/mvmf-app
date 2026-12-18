@@ -215,6 +215,9 @@ const COLS = [
   ["v", "V", p => p.L.v], ["e", "E", p => p.L.e], ["d", "D", p => p.L.d],
 ];
 function renderCompleto(){
+  /* o navegador pode restaurar um valor antigo e deixar o select sem opção marcada (value ""): volta para Pontos */
+  if (!$("#f-ord").value) $("#f-ord").value = "pts";
+  if (!$("#f-dir").value) $("#f-dir").value = "desc";
   const busca = $("#f-busca").value.trim().toLowerCase(), ord = $("#f-ord").value, dir = $("#f-dir").value;
   const tp = $("#f-tipo").value, pmin = +$("#f-pres").value / 100;
   $("#f-pres-v").textContent = pct(pmin);
