@@ -39,7 +39,7 @@ function topoPresenca() {
   const faixa = (cls, ic, t, sub, mudar) => `<div class="tp-faixa ${cls}" onclick="abrirAba('presenca')"><span class="ic">${ic}</span>
     <div><b>${t}</b><small>${sub}</small></div>${mudar ? `<button onclick="event.stopPropagation();abrirAba('presenca')">Mudar</button>` : ""}</div>`;
   if (L.situacao === "encerrada") return "";
-  if (L.situacao === "nao_aberta") return faixa("cz", "🗓️", L.abre_em ? `Lista de ${dm(L.data)} abre ${quandoTxt(L.abre_em)}` : `Lista de ${dm(L.data)} ainda não abriu`, "Você recebe um aviso quando abrir");
+  if (L.situacao === "nao_aberta") return ""; // nada na tela inicial até a lista abrir
   if (eu.vai === true) return eu.fila ? faixa("az", "⏳", `Você está na fila · ${eu.fila}º`, `${dia} · se alguém desistir, você entra`, true)
     : faixa("vd", "✅", `Você vai${eu.no_gol ? " no gol" : ""} · nº ${eu.posicao} da lista`, `${dia} · ${sobra}`, true);
   if (eu.vai === false) return faixa("cz", "❌", "Você não vai", dia, L.situacao === "aberta");
