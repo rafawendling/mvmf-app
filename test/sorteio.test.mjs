@@ -191,3 +191,73 @@ test("titulares: posição que ninguém cobre (nem como secundária) puxa quem e
   for (let s = 1; s <= 30; s++) bancos.add(M.definirTitulares(linha2, 6, rngSemente(s)).reservas[0].id);
   assert.ok(!bancos.has(1) && !bancos.has(2) && !bancos.has(3) && !bancos.has(4));
 });
+
+/* ---------- goleiro extra e potes rígidos ---------- */
+function elenco20() {
+  const js = elenco(20, { 18: { pos1: "Goleiro", nota: 4, jogaNoGol: true }, 19: { pos1: "Goleiro", nota: 3, jogaNoGol: true }, 20: { pos1: "Goleiro", nota: 2, jogaNoGol: true } });
+  return js;
+}
+test("3 goleiros: o de menor nota fica de reserva de gol, fora da linha, dos potes e da força", () => {
+  for (let s = 1; s <= 20; s++) {
+    const r = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], potes: 4, rng: rngSemente(s) });
+    const reserva = [...r.azul.golReserva, ...r.verde.golReserva];
+    assert.deepEqual(reserva.map(j => j.id), [20]);
+    const naLinha = new Set([...r.azul.linha, ...r.verde.linha].map(j => j.id));
+    assert.ok(!naLinha.has(20) && !naLinha.has(18) && !naLinha.has(19));
+    assert.equal(r.potes.flat().length, 17);
+    assert.ok(!r.potes.flat().includes(20));
+    assert.ok(r.azul.goleiro && r.verde.goleiro);
+    assert.ok(r.avisos.some(a => a.startsWith("Goleiro extra: J20")));
+    // o time com o goleiro extra fica com a linha menor: 8 e 9
+    const comExtra = r.azul.golReserva.length ? r.azul : r.verde, sem = comExtra === r.azul ? r.verde : r.azul;
+    assert.equal(comExtra.linha.length, 8); assert.equal(sem.linha.length, 9);
+    assert.equal(Math.round(comExtra.forca * 100), Math.round(comExtra.linha.reduce((x, j) => x + j.nota, 0) * 100));
+  }
+});
+
+test("goleiro extra alterna: vai para o lado oposto ao do último jogo", () => {
+  for (let s = 1; s <= 10; s++) {
+    const a = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], ladoGoleiroExtra: "Azul", rng: rngSemente(s) });
+    assert.equal(a.verde.golReserva.length, 1); assert.equal(a.azul.golReserva.length, 0);
+    const v = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], ladoGoleiroExtra: "Verde", rng: rngSemente(s) });
+    assert.equal(v.azul.golReserva.length, 1); assert.equal(v.verde.golReserva.length, 0);
+  }
+  // sem histórico, os dois lados aparecem
+  const lados = new Set();
+  for (let s = 1; s <= 30; s++) { const r = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], rng: rngSemente(s * 123457) }); lados.add(r.azul.golReserva.length ? "Azul" : "Verde"); }
+  assert.equal(lados.size, 2);
+});
+
+test("4 goleiros: os dois extras ficam um em cada time", () => {
+  const js = elenco(20, { 17: { pos1: "Goleiro", nota: 4 }, 18: { pos1: "Goleiro", nota: 3.5 }, 19: { pos1: "Goleiro", nota: 3 }, 20: { pos1: "Goleiro", nota: 2 } });
+  const r = M.sortear({ jogadores: js, goleiros: [17, 18, 19, 20], rng: rngSemente(5) });
+  assert.equal(r.azul.golReserva.length, 1); assert.equal(r.verde.golReserva.length, 1);
+  assert.equal(r.azul.linha.length, 8); assert.equal(r.verde.linha.length, 8);
+});
+
+test("2 goleiros: sem reserva de gol e sem aviso de goleiro extra", () => {
+  const js = elenco(16, { 15: { pos1: "Goleiro", nota: 4 }, 16: { pos1: "Goleiro", nota: 2 } });
+  const r = M.sortear({ jogadores: js, goleiros: [15, 16], rng: rngSemente(3) });
+  assert.equal(r.azul.golReserva.length + r.verde.golReserva.length, 0);
+  assert.deepEqual(r.avisos, []);
+});
+
+test("potes rígidos: cada pote dividido meio a meio (sobra de 1 só em pote ímpar), com 1 a 6 potes", () => {
+  for (const qtd of [1, 2, 3, 4, 5, 6]) {
+    for (let s = 1; s <= 25; s++) {
+      const r = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], potes: qtd, rng: rngSemente(s * 7 + qtd), tentativas: 400 });
+      const a = new Set(r.azul.linha.map(j => j.id));
+      r.potes.forEach((ids, i) => {
+        const na = ids.filter(id => a.has(id)).length, nv = ids.length - na;
+        assert.ok(Math.abs(na - nv) <= ids.length % 2, `qtd ${qtd} semente ${s} pote ${i + 1}: ${na} x ${nv}`);
+      });
+    }
+  }
+});
+
+test("potes: o pote 1 reúne as maiores notas da linha", () => {
+  const r = M.sortear({ jogadores: elenco20(), goleiros: [18, 19, 20], potes: 4, rng: rngSemente(9) });
+  const nota = Object.fromEntries(elenco20().map(j => [j.id, j.nota]));
+  const minP1 = Math.min(...r.potes[0].map(id => nota[id])), maxP2 = Math.max(...r.potes[1].map(id => nota[id]));
+  assert.ok(minP1 >= maxP2);
+});

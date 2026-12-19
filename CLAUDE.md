@@ -47,7 +47,7 @@ Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**:
 - Segredos (`ADMIN_CELULARES`, `SEGREDO`) ficam em Settings > Variables and Secrets da Cloudflare; chaves VAPID na tabela `chaves`.
 
 ## Testar
-- `npm test` (Node 22+): 48 testes da API com banco simulado. Teste novo para cada regra nova.
+- `npm test` (Node 22+): 54 testes da API com banco simulado. Teste novo para cada regra nova.
 - `npm run local`: app em http://localhost:8787 com os dados de 2026 (admin: celular 51 99999-0000).
 
 ## Publicar e conferir

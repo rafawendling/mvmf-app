@@ -18,6 +18,14 @@ Quando uma regra mudar, corrija aqui na mesma alteração do código.
   e "preferencialmente separados/juntos" (custo `peso_regra_preferencial`, quebradas se desequilibrarem os times);
   também time fixo (sempre/preferencialmente no Azul ou Verde), grupo "nunca todos no mesmo time" e as opções
   `rodizio_banco`, `dividir_convidados`, `equilibrar_atributos` (desligadas por padrão).
+- Goleiros no sorteio: só 2 entram como goleiros titulares (os de maior nota). Com 3 ou mais marcados, o(s) de menor nota ficam de
+  **reserva de gol**: nunca entram na linha, nos potes, na força nem nas posições. O lado alterna a cada jogo (vai para o oposto ao
+  do último jogo que teve reserva de gol; sem histórico, sorteia). Com linha ímpar e 1 goleiro extra, o time com o extra fica com a
+  linha menor (9 x 8 na linha, 9 jogadores de cada lado). Publicado como `goleiro = 1`, `titular = 0` (banco em "Times do dia").
+- Potes (`qtd_potes`): a linha é ordenada pela nota geral e dividida em potes de tamanhos parecidos (os primeiros ficam com a sobra).
+  Cada pote é dividido meio a meio entre os times (sobra de 1 só em pote ímpar); o sorteio nunca quebra isso. Dentro dos potes,
+  escolhe-se uma das divisões de menor custo (força, posições, regras, atributos, convidados, pé, repetição do último jogo).
+  O resultado mostra o quadro de potes; trocas manuais (toque) continuam livres e o quadro avisa em vermelho quando desequilibram.
 - Posições equilibradas no sorteio (`peso_posicao`): cada posição principal dividida entre os times; meio defensivo e
   meio ofensivo contam separados e só se misturam quando não há par.
 - Titulares/banco: primeiro quem jogou o jogo anterior (convidados por último); no empate, quem cobre uma posição que

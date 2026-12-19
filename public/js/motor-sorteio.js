@@ -155,6 +155,7 @@
    * @param {boolean} o.rodizio   rodízio do banco (jogador.foiReserva = reserva no jogo anterior)
    * @param {number} o.dividirConvidados  peso para espalhar convidados (0 = desligado)
    * @param {number} o.pesoPosicao custo de cada jogador sobrando numa posição (padrão 1,2 — vale mais que 1 ponto de nota)
+   * @param {string} o.ladoGoleiroExtra  lado ('Azul'/'Verde') que teve goleiro extra (reserva de gol) no último jogo; o extra vai para o outro
    * @param {number} o.pesoPe     desempate pelo pé: divide os canhotos (jogador.pe; padrão 0,6)
    * @param {number} o.equilibrarAtributos peso para equilibrar cada atributo (jogador.attrs em 1–5; 0 = desligado)
    */
@@ -165,21 +166,27 @@
       pesoPosicao: o.pesoPosicao ?? 1.2 };
     const avisos = [];
     const porId = Object.fromEntries(o.jogadores.map(j => [j.id, j]));
-    let gks = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
-    if (gks.length > 2) {
-      gks.sort((a, b) => b.nota - a.nota);
-      avisos.push(`Mais de 2 goleiros marcados: ${gks.slice(2).map(j => j.nome).join(", ")} vai para a linha.`);
-      gks = gks.slice(0, 2);
-    }
-    const linha = o.jogadores.filter(j => !gks.includes(j)).sort((a, b) => b.nota - a.nota);
+    const marcados = (o.goleiros || []).map(id => porId[id]).filter(Boolean);
+    let gks = marcados.slice(), extras = [];
+    // mais de 2 goleiros: o(s) de menor nota ficam de reserva de gol; nunca entram na linha, nos potes, na força nem nas posições
+    if (gks.length > 2) { gks.sort((a, b) => b.nota - a.nota); extras = gks.slice(2); gks = gks.slice(0, 2); }
+    const linha = o.jogadores.filter(j => !marcados.includes(j)).sort((a, b) => b.nota - a.nota);
     const ps = potes(linha, o.potes || 3);
+    // lado do goleiro extra: alterna em relação ao último jogo ("Azul"/"Verde"); sem histórico, sorteia
+    const anterior = o.ladoGoleiroExtra === "Azul" ? "A" : o.ladoGoleiroExtra === "Verde" ? "B" : null;
+    const ladoExtra0 = anterior ? (anterior === "A" ? "B" : "A") : (rng() < 0.5 ? "A" : "B");
+    const resA = [], resB = [];
+    extras.forEach((g, i) => ((i % 2 === 0 ? ladoExtra0 : (ladoExtra0 === "A" ? "B" : "A")) === "A" ? resA : resB).push(g));
+    // linha ímpar + extras ímpares: o time com o goleiro extra fica com a linha menor (os dois terminam com o mesmo total)
+    const compensar = extras.length % 2 === 1 && linha.length % 2 === 1;
+    if (extras.length) avisos.push(`Goleiro extra: ${extras.map(j => j.nome).join(", ")} fica de reserva de gol (fora dos potes e da força), ${extras.length === 1 ? "no " + (ladoExtra0 === "A" ? "Azul" : "Verde") : "um em cada time"}.`);
 
     // busca aleatória respeitando os potes
     const vistos = new Map();
     const tentativas = o.tentativas || 3000;
     for (let t = 0; t < tentativas; t++) {
       const A = [], B = [];
-      let extraA = rng() < 0.5;
+      let extraA = compensar ? ladoExtra0 === "B" : rng() < 0.5;
       for (const pote of ps) {
         const emb = embaralhar(pote, rng);
         const meio = Math.floor(emb.length / 2);
@@ -244,11 +251,11 @@
       if (r.regra === "sp_separados" && juntos)
         avisos.push(`${porId[r.a].nome} e ${porId[r.b].nome} ficaram juntos: não havia como separar sem quebrar uma regra obrigatória ou outra "sempre que possível".`);
     }
-    const montar = (gk, linhaT, tit) => ({
-      goleiro: gk, linha: linhaT, titulares: tit.titulares, reservas: tit.reservas,
+    const montar = (gk, linhaT, tit, golReserva) => ({
+      goleiro: gk, golReserva, linha: linhaT, titulares: tit.titulares, reservas: tit.reservas,
       forca: soma(linhaT, j => j.nota), media: linhaT.length ? soma(linhaT, j => j.nota) / linhaT.length : 0,
     });
-    return { azul: montar(gkA, A, tA), verde: montar(gkB, B, tB), avisos, custo: boas.length ? melhor : null, combinacoes: vistos.size };
+    return { azul: montar(gkA, A, tA, resA), verde: montar(gkB, B, tB, resB), avisos, potes: ps.map(p => p.map(j => j.id)), custo: boas.length ? melhor : null, combinacoes: vistos.size };
   }
 
   /** Para quem chegou atrasado: qual time fica mais equilibrado com ele. */

@@ -788,3 +788,8 @@ label.btn{display:inline-block;cursor:pointer}
 .cd-vis{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
 .cd-vis button{border:2px solid #e3e6eb;background:#fff;border-radius:10px;padding:9px 6px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .cd-vis button.on{border-color:#2f6fb5;background:#eaf2fb;color:#1d4f88}
+.potes-card{margin-top:12px}
+.potes-card table{width:100%;border-collapse:collapse;font-size:14px}
+.potes-card th,.potes-card td{padding:6px 8px;text-align:center;border-bottom:1px solid #e6e9ef}
+.potes-card th.a{color:var(--azul)} .potes-card th.v{color:var(--verde)}
+.potes-card tr.ruim td{background:#fde8e6;color:#7d2016;font-weight:700}
