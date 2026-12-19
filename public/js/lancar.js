@@ -83,12 +83,7 @@ const LC = (() => {
 
   async function carregarBase() {
     const d = await api("GET", "/api/publico/dados");
-    const nome = Object.fromEntries(d.jogadores.map(j => [j.id, j.nome]));
-    const data = Object.fromEntries(d.jogos.map(j => [j.id, j.data]));
-    const camisa = {};
-    d.participacoes.slice().sort((x, y) => data[x.jogo_id].localeCompare(data[y.jogo_id]))
-      .forEach(p => { if (p.camisa != null) camisa[nome[p.jogador_id]] = p.camisa; });
-    BASE = { jogadores: d.jogadores, jogos: d.jogos, camisa };
+    BASE = { jogadores: d.jogadores, jogos: d.jogos };
   }
 
   return {
@@ -115,7 +110,7 @@ const LC = (() => {
       const nome = document.getElementById("sel-" + k).value;
       if (!nome) return;
       if (nome === "__novo") return this.abrirNovo(k);
-      J[k].push({ nome, goleiro: J[k].length === 0, camisa: BASE.camisa[nome] ?? "", gols: 0, gc: 0, adv: false });
+      J[k].push({ nome, goleiro: J[k].length === 0, camisa: "", gols: 0, gc: 0, adv: false });
       guardar(); render();
     },
     abrirNovo(k) { document.getElementById("novo-" + k).classList.add("on"); document.getElementById("nn-" + k).focus(); },
@@ -137,7 +132,8 @@ const LC = (() => {
       el.innerHTML = `<div class="note">Abrindo jogo…</div>`;
       try {
         const { jogo } = await api("GET", "/api/admin/jogos/" + J.data);
-        if (jogo) { J = { ...novoJogo(J.data), azul: jogo.azul, verde: jogo.verde, obs: jogo.obs || "", editando: true }; guardar(); }
+        if (jogo) { const semNum = l => jogo.status === "escalado" ? l.map(p => ({ ...p, camisa: "" })) : l;
+          J = { ...novoJogo(J.data), azul: semNum(jogo.azul), verde: semNum(jogo.verde), obs: jogo.obs || "", editando: true }; guardar(); }
       } catch (e) { alert("Erro: " + e.message); }
       render();
     },

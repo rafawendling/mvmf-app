@@ -91,7 +91,7 @@ function jogadorCampoHTML(p, cor, x, y) {
   if (!p) return `<div class="cp-pl vazio" style="left:${x}%;top:${y}%"><div class="av">?</div></div>`;
   return `<div class="cp-pl" style="--c:${cor};${x != null ? `left:${x}%;top:${y}%` : ""}">
     <div class="av" style="background-image:url('${p.foto ? esc(p.foto) : avatarCampo(cor)}')"></div>
-    <div class="nm ${p.conv ? "conv" : ""}">${p.camisa !== "" ? `<i>${esc(String(p.camisa))}</i>` : ""}${esc(p.nome)}${p.capitao ? `<b class="c">C</b>` : ""}</div></div>`;
+    <div class="nm ${p.conv ? "conv" : ""}"><i></i>${esc(p.nome)}${p.capitao ? `<b class="c">C</b>` : ""}</div></div>`;
 }
 const linhasCampo = dois => dois
   ? `<div class="ln" style="inset:2% 3%"></div><div class="ln" style="left:3%;right:3%;top:50%;height:0;border-width:2px 0 0"></div>
@@ -102,7 +102,7 @@ const linhasCampo = dois => dois
 const CP = { time: "Azul" };
 function campoTimeHTML(T) {
   const cor = COR_TIME[T.time];
-  return `<div class="cp-arte"><div class="cp-hd"><img src="/escudo.png" alt=""><div><b>ESCALAÇÃO ${T.time.toUpperCase()}</b></div><span>${T.formacao}</span></div>
+  return `<div class="cp-arte"><div class="cp-hd"><img src="/escudo.png" alt=""><div><b>ESCALAÇÃO ${T.time.toUpperCase()}</b></div></div>
     <div class="cp-wrap"><div class="cp-campo">${linhasCampo(true)}${pontosTime(T, "um").map(o => jogadorCampoHTML(o.p, cor, o.x, o.y)).join("")}</div>
       <div class="cp-banco"><div class="t">BANCO</div>${T.banco.map(p => jogadorCampoHTML(p, cor)).join("") || `<small>—</small>`}</div></div></div>`;
 }
@@ -119,7 +119,7 @@ function renderCampoDia(jogo) {
 async function imagemCampo(jogo, qual) {
   const times = qual === "dois" ? [timeEmCampo(jogo, "Azul"), timeEmCampo(jogo, "Verde")] : [timeEmCampo(jogo, qual)];
   const dois = times.length === 2, K = 3, W = 400, CW = 300, CH = dois ? 740 : 560, BX = dois ? 12 : 22 + CW + 8, FX = dois ? 84 : 14, TOP = 70;
-  const H = TOP + CH + (dois ? 46 : 24);
+  const H = TOP + CH + 24;
   const cv = document.createElement("canvas"); cv.width = W * K; cv.height = H * K;
   const c = cv.getContext("2d"); c.scale(K, K);
   const fonte = (p, t) => `${p} ${t}px system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif`;
@@ -131,7 +131,6 @@ async function imagemCampo(jogo, qual) {
   c.fillStyle = "#fff"; c.textAlign = "left"; c.font = fonte(900, 18);
   c.fillText(dois ? "AZUL × VERDE" : `ESCALAÇÃO ${qual.toUpperCase()}`, 62, 32);
   c.fillStyle = "rgba(255,255,255,.7)"; c.font = fonte(700, 10.5); c.fillText(`MENOS VELOZES MAIS FURIOSOS · ${d}/${m}/${y}`, 62, 49);
-  if (!dois) { c.textAlign = "right"; c.fillStyle = "#f4cf63"; c.font = fonte(900, 18); c.fillText(times[0].formacao, W - 14, 40); }
   // campo
   const fw = dois ? W - FX - 12 : CW + 8;
   const r = (x, y, w, h, rr) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, rr) : c.rect(x, y, w, h); };
@@ -150,6 +149,8 @@ async function imagemCampo(jogo, qual) {
   const fotos = {};
   await Promise.all(times.flatMap(T => [T.gol, ...T.filas.flat().map(v => v.j), ...T.banco]).filter(p => p && p.foto)
     .map(async p => { try { fotos[p.id] = await carregarImg(p.foto); } catch (e) {} }));
+  const capitaes = [];
+  const claroDe = (hex, k = 0.78) => { const n = parseInt(hex.slice(1), 16); return "#" + [16, 8, 0].map(s => Math.round((n >> s & 255) * (1 - k) + 255 * k).toString(16).padStart(2, "0")).join(""); };
   const jogador = (p, cor, x, yy, R) => {
     c.save(); c.shadowColor = "rgba(0,0,0,.35)"; c.shadowBlur = 5; c.shadowOffsetY = 2;
     c.beginPath(); c.arc(x, yy, R, 0, 7); c.fillStyle = p ? cor : "rgba(255,255,255,.25)"; c.fill(); c.restore();
@@ -165,16 +166,14 @@ async function imagemCampo(jogo, qual) {
     } else { c.fillStyle = "#fff"; c.textAlign = "center"; c.font = fonte(900, R * 0.8); c.fillText("?", x, yy + R * 0.28); }
     c.beginPath(); c.arc(x, yy, R, 0, 7); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
     if (!p) return;
-    // etiqueta com número e nome
+    // etiqueta: quadro na cor do time (borda branca) + nome sobre tom claro do time; sem número
     const tam = R > 24 ? 11 : R > 16 ? 9.5 : 8; c.font = fonte(900, tam);
-    const nome = p.nome.toUpperCase(), num = p.camisa !== "" ? String(p.camisa) : "";
-    const wn = num ? c.measureText(num).width + 8 : 0, wt = c.measureText(nome).width + 8, lw = wn + wt, lx = x - lw / 2, ly = yy + R - 3;
-    c.fillStyle = "#fff"; r(lx, ly, lw, tam + 6, 4); c.fill();
-    // número: selo na cor do time com borda branca fina, um pouco maior que a etiqueta (destaca do gramado)
-    if (num) { c.fillStyle = cor; r(lx - 2, ly - 2, wn + 2, tam + 10, 5); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 1.6; c.stroke();
-      c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(num, lx + wn / 2 - 1, ly + tam + 1.5); }
-    c.fillStyle = p.conv ? "#c0661e" : "#1d2026"; c.textAlign = "left"; c.fillText(nome, lx + wn + 4, ly + tam + 1.5);
-    if (p.capitao) { c.beginPath(); c.arc(lx + lw, ly, 7, 0, 7); c.fillStyle = "#f4cf63"; c.fill(); c.fillStyle = "#1d2026"; c.textAlign = "center"; c.font = fonte(900, 8.5); c.fillText("C", lx + lw, ly + 3); }
+    const nome = p.nome.toUpperCase();
+    const wq = Math.round(tam * 0.9) + 4, wt = c.measureText(nome).width + 8 + (p.capitao ? 6 : 0), lw = wq + wt, lx = x - lw / 2, ly = yy + R - 3;
+    c.fillStyle = claroDe(cor); r(lx, ly, lw, tam + 6, 4); c.fill();
+    c.fillStyle = cor; r(lx - 2, ly - 2, wq + 2, tam + 10, 5); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 1.6; c.stroke();
+    c.fillStyle = p.conv ? "#9a4d10" : "#1d2026"; c.textAlign = "left"; c.fillText(nome, lx + wq + 4, ly + tam + 1.5);
+    if (p.capitao) capitaes.push({ x: Math.min(lx + lw, W - 10), y: ly });
   };
   for (const T of times) for (const o of pontosTime(T, dois ? "dois" : "um")) jogador(o.p, COR_TIME[T.time], px(o.x), py(o.y), dois ? 17 : 28);
   // banco na lateral
@@ -183,10 +182,11 @@ async function imagemCampo(jogo, qual) {
     c.fillStyle = "rgba(255,255,255,.75)"; c.textAlign = "center"; c.font = fonte(900, 8.5); c.fillText("BANCO", BX + 32, y0 + 14);
     lista.slice(0, Math.floor((alto - 20) / 50)).forEach((p, i) => jogador(p, COR_TIME[T.time], BX + 32, y0 + 38 + i * 50, 13));
   };
-  if (dois) { banco(times[1], TOP, CH / 2 - 4); banco(times[0], TOP + CH / 2 + 4, CH / 2 - 4);
-    c.fillStyle = "rgba(255,255,255,.85)"; c.textAlign = "center"; c.font = fonte(800, 11);
-    c.fillText(`🟢 VERDE ${times[1].formacao}  ·  🔵 AZUL ${times[0].formacao}`, W / 2, TOP + CH + 26);
-  } else banco(times[0], TOP, CH);
+  if (dois) { banco(times[1], TOP, CH / 2 - 4); banco(times[0], TOP + CH / 2 + 4, CH / 2 - 4); }
+  else banco(times[0], TOP, CH);
+  // selo C por último: fica por cima de tudo e dentro da imagem
+  for (const k of capitaes) { c.beginPath(); c.arc(k.x, k.y, 7.5, 0, 7); c.fillStyle = "#f4cf63"; c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 1.2; c.stroke();
+    c.fillStyle = "#1d2026"; c.textAlign = "center"; c.font = fonte(900, 8.5); c.fillText("C", k.x, k.y + 3); }
   return new Promise(ok => cv.toBlob(ok, "image/png"));
 }
 async function compartilharCampo(qual, bt) {

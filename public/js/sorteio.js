@@ -245,13 +245,11 @@ const SR = (() => {
       if (!confirm(`Publicar os times de ${fmt(E.data)}? Todos vão ver em “Times do dia”.`)) return;
       try {
         const d = await api("GET", "/api/publico/dados");
-        const nomeId = Object.fromEntries(d.jogadores.map(j => [j.id, j.nome])), dataJ = Object.fromEntries(d.jogos.map(j => [j.id, j.data]));
-        const camisa = {};
-        d.participacoes.slice().sort((x, y) => dataJ[x.jogo_id].localeCompare(dataJ[y.jogo_id])).forEach(p => { if (p.camisa != null) camisa[p.jogador_id] = p.camisa; });
+        const nomeId = Object.fromEntries(d.jogadores.map(j => [j.id, j.nome]));
         const papelOrdem = { gol: 0, golres: 1, titular: 2, reserva: 3 };
         const lista = nome => Object.entries(E.times).filter(([, v]) => v.time === nome)
           .sort(([a, va], [b, vb]) => papelOrdem[va.papel] - papelOrdem[vb.papel] || porPosicao(jog(+a), jog(+b))).map(([id, v]) => ({
-          nome: nomeId[id], goleiro: v.papel === "gol" || v.papel === "golres", titular: v.papel !== "reserva" && v.papel !== "golres", capitao: capDe(nome) === +id, camisa: camisa[id] ?? "", gols: 0, gc: 0, adv: false,
+          nome: nomeId[id], goleiro: v.papel === "gol" || v.papel === "golres", titular: v.papel !== "reserva" && v.papel !== "golres", capitao: capDe(nome) === +id, camisa: "", gols: 0, gc: 0, adv: false,
         }));
         await api("PUT", "/api/admin/jogos/" + E.data, { status: "escalado", azul: lista("Azul"), verde: lista("Verde") });
         await carregar(E.data);

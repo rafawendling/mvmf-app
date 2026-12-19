@@ -124,6 +124,7 @@ Tempos (`jogos.vivo_etapa`: 1T → INT → 2T → FIM): "Encerrar 1º tempo" (gu
 Substituição (`placar_substituicao`, desligada por padrão): `participacoes.em_campo` (nulo = titular/goleiro) e tabela
 `substituicoes`; só quem está em campo recebe lance; "Desfazer último" desfaz a substituição se ela for a mais recente.
 Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
+Lançar jogo: o número da camisa nunca é sugerido (campo opcional, em branco); a escalação em andamento abre com o número em branco. O número não aparece em Times do dia.
 
 ## Capitão
 
@@ -136,8 +137,9 @@ Times do dia em campo (`public/js/campo.js`): campo inteiro (duas áreas e círc
 (goleiro; defesa + 2 alas; 2 meias; 1 atacante), encaixe pela posição principal (custo 0) ou secundária (1); se alguém ficaria
 fora de posição, usa a alternativa de menor custo (`FORMACOES`: 1-2-3-1, 1-3-1-2, 1-2-2-2). Três meias nunca em linha
 (`trianguloMeias`): com meia defensivo ele fica atrás; sem, o mais ofensivo fica adiantado. Sempre 7 em campo: sobra vai
-para o banco, falta vira vaga vazia. Foto do cadastro ou avatar de silhueta na cor do time (`avatarCampo`), número da camisa
-com borda branca, selo C. Visual sempre no fundo azul-escuro. Abas Azul/Verde na tela; PNG (canvas) com os dois times no
+para o banco, falta vira vaga vazia. Foto do cadastro ou avatar de silhueta na cor do time (`avatarCampo`). Etiqueta sem número de camisa e sem
+formação escrita (nem na tela nem no PNG): quadro vazio na cor do time com borda branca + nome sobre tom claro do time
+(`claroDe`); selo C fica na ponta da etiqueta (no PNG é desenhado por último e preso dentro da imagem). Visual sempre no fundo azul-escuro. Abas Azul/Verde na tela; PNG (canvas) com os dois times no
 mesmo campo ou de um time (`imagemCampo`).
 
 ## Churrasco pós-jogo
