@@ -70,6 +70,7 @@ botão sem permissão ou de recurso desligado não aparece. Cada um envia a pró
 Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` (ajustes de um jogo só); próximo jogo por
 `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
 confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
+Próximo jogo = `dataDoProximoJogo` (index.js): o sábado cujo jogo ainda não terminou (`proximaDataJogo`), mas se o jogo desse dia já foi lançado como `finalizado` vale o sábado seguinte (some a faixa de confirmação da tela inicial assim que o jogo é publicado). Vale também para previsão e agenda.
 Tela inicial: bloco "Você vai?" acima de tudo (`#topo-pres`, `topoPresenca`, só na tela inicial) vira faixa depois de responder.
 A tela do jogador é simples (sem horários, "não vão" e "faltam responder" — o servidor só manda isso para `presenca_gerenciar`).
 Quem organiza usa a aba `lista` (`renderListaOrg`): abrir/fechar agora (`abrirAgora`/`fecharAgora`), faltam responder

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { proximaDataJogo, instanteLocal, montarLista } from "../src/index.js";
+import worker, { proximaDataJogo, dataDoProximoJogo, instanteLocal, montarLista } from "../src/index.js";
 import { criarD1 } from "./d1-local.mjs";
 
 test("próximo jogo e prazos no fuso de Brasília", () => {
@@ -11,6 +11,16 @@ test("próximo jogo e prazos no fuso de Brasília", () => {
   assert.equal(proximaDataJogo(cfg, Date.parse("2026-12-19T12:00:00Z")), "2026-12-19");
   assert.equal(proximaDataJogo(cfg, Date.parse("2026-12-19T13:30:00Z")), "2026-12-26");
   assert.equal(instanteLocal("2026-12-19", 1, "20:00", -3), "2026-12-18T23:00:00.000Z");
+});
+
+test("jogo já lançado como finalizado passa o próximo jogo para a semana seguinte", async () => {
+  const env = { DB: criarD1() };
+  const cfg = { jogo_dia: 6, jogo_hora: "08:00", jogo_duracao: 2, fuso_horas: -3 };
+  // o jogo de 05/12/2026 está lançado: mesmo durante o horário dele, o próximo é 12/12
+  assert.equal(await dataDoProximoJogo(env, cfg, Date.parse("2026-12-05T12:00:00Z")), "2026-12-12");
+  // sem jogo lançado naquele sábado, continua o de hoje
+  assert.equal(await dataDoProximoJogo(env, cfg, Date.parse("2026-12-12T12:00:00Z")), "2026-12-12");
+  assert.equal(await dataDoProximoJogo(env, cfg, Date.parse("2026-12-08T13:00:00Z")), "2026-12-12");
 });
 
 test("lista: prioridade dos fixos, vagas e fila", () => {

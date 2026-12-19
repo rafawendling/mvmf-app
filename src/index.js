@@ -433,6 +433,12 @@ export function proximaDataJogo(cfg, agoraMs = Date.now()) {
   if (fim <= agoraMs) iso = new Date(alvo.getTime() + 7 * 86400000).toISOString().slice(0, 10);
   return iso;
 }
+/* próximo jogo: se o jogo desse dia já foi lançado (finalizado), vale o da semana seguinte, sem esperar a duração passar */
+export async function dataDoProximoJogo(env, cfg, agoraMs = Date.now()) {
+  const iso = proximaDataJogo(cfg, agoraMs);
+  const j = await env.DB.prepare("SELECT 1 AS x FROM jogos WHERE data = ? AND status = 'finalizado'").bind(iso).first();
+  return j ? new Date(Date.parse(iso + "T00:00:00Z") + 7 * 86400000).toISOString().slice(0, 10) : iso;
+}
 function regrasDaLista(cfg, data, linha) {
   const fuso = num(cfg.fuso_horas, -3), L = linha || {};
   const auto = num(cfg.presenca_auto, 1) === 1;
@@ -462,7 +468,7 @@ export function montarLista(R, linhas) {
 }
 async function dadosLista(env, data) {
   const cfg = await lerConfigTexto(env);
-  if (!data) data = proximaDataJogo(cfg); else dataValida(data);
+  if (!data) data = await dataDoProximoJogo(env, cfg); else dataValida(data);
   const [lst, pres, fixos] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM listas_presenca WHERE data = ?").bind(data),
     env.DB.prepare(`SELECT p.jogador_id, p.vai, p.no_gol, p.quando, p.por_id, j.nome, j.tipo, j.pos_principal
@@ -881,9 +887,9 @@ async function adminSalvarLocal(env, b) {
   return json({ ok: true });
 }
 /* previsão para o horário do próximo jogo (null fora da janela de dias ou sem local) */
-async function previsaoDoJogo(cfg) {
+async function previsaoDoJogo(env, cfg) {
   if (num(cfg.modulo_previsao, 0) !== 1 || cfg.jogo_lat === "" || cfg.jogo_lat == null) return null;
-  const data = proximaDataJogo(cfg), fuso = num(cfg.fuso_horas, -3);
+  const data = await dataDoProximoJogo(env, cfg), fuso = num(cfg.fuso_horas, -3);
   const inicio = Date.parse(instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso));
   if (inicio - Date.now() > num(cfg.previsao_dias, 3) * 86400000) return { data, cedo: true };
   const f = await buscaJson(`https://api.open-meteo.com/v1/forecast?latitude=${cfg.jogo_lat}&longitude=${cfg.jogo_lon}` +
@@ -898,13 +904,13 @@ async function previsaoDoJogo(cfg) {
 }
 async function verPrevisao(env) {
   const cfg = await lerConfigTexto(env);
-  const p = await previsaoDoJogo(cfg).catch(e => ({ erro: e.message }));
+  const p = await previsaoDoJogo(env, cfg).catch(e => ({ erro: e.message }));
   return json({ modulo: num(cfg.modulo_previsao, 0) === 1, agenda: num(cfg.modulo_agenda, 0) === 1, local: cfg.jogo_local || "", previsao_dias: num(cfg.previsao_dias, 3), previsao: p });
 }
 /* evento semanal do jogo para o calendário do celular */
 async function agendaIcs(env) {
   const cfg = await lerConfigTexto(env);
-  const data = proximaDataJogo(cfg), fuso = num(cfg.fuso_horas, -3);
+  const data = await dataDoProximoJogo(env, cfg), fuso = num(cfg.fuso_horas, -3);
   const ini = new Date(instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso)), fim = new Date(ini.getTime() + num(cfg.jogo_duracao, 2) * 3600000);
   const f = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const dias = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -920,12 +926,12 @@ async function agendaIcs(env) {
 async function alertaChuva(env, cfg) {
   const lim = num(cfg.previsao_alerta_chuva, 0);
   if (!lim || num(cfg.modulo_previsao, 0) !== 1 || !cfg.jogo_lat) return;
-  const data = proximaDataJogo(cfg);
+  const data = await dataDoProximoJogo(env, cfg);
   const ini = Date.parse(instanteLocal(data, 0, cfg.jogo_hora || "08:00", num(cfg.fuso_horas, -3)));
   if (ini - Date.now() > 36 * 3600000) return;
   const ja = await env.DB.prepare("SELECT 1 FROM notif_enviadas WHERE chave = ?").bind("chuva:" + data).first();
   if (ja) return;
-  const p = await previsaoDoJogo(cfg).catch(() => null);
+  const p = await previsaoDoJogo(env, cfg).catch(() => null);
   if (!p || p.cedo || p.chuva < lim) return;
   const r = await env.DB.prepare(`SELECT a.jogador_id, a.papel, p.sistema, p.permissoes FROM acessos a LEFT JOIN perfis p ON p.id = a.perfil_id WHERE a.status = 'aprovado'`).all();
   const ids = r.results.filter(x => x.papel === "admin" || x.sistema === "admin" || lerPerms(x.permissoes).some(k => ["avisos", "sorteio", "presenca_gerenciar"].includes(k))).map(x => x.jogador_id);
