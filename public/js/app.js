@@ -89,8 +89,8 @@ function renderInicio() {
   // bloco de presença acima de tudo (só na tela inicial)
   $("#topo-pres").innerHTML = topoPresenca() + (churrascoLigado() ? topoChurrasco() : "");
   // faixa no cabeçalho: times publicados ou último jogo
-  $("#hero-info").innerHTML = escalado ? `<div class="hi"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b></div>`
-    : ultimo ? `<div class="hi"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b></div>` : "";
+  $("#hero-info").innerHTML = escalado ? `<button class="hi" onclick="abrirAba('hoje')"><span>PRÓXIMO JOGO</span><b>${dm(escalado.data)} · times publicados</b><i class="hi-seta">›</i></button>`
+    : ultimo ? `<button class="hi" onclick="abrirJogo(${ultimo.id})"><span>ÚLTIMO JOGO · ${dm(ultimo.data)}</span><b>Azul ${pl[0]} × ${pl[1]} Verde</b><i class="hi-seta">›</i></button>` : "";
   const pend = VT.pend || 0;
   const bt = (icone, titulo, sub, acao, cls = "", selo = 0) => `<button class="bt-ini ${cls}" onclick="${acao}">${selo ? `<span class="bd">${selo}</span>` : ""}
     <span class="i">${icone}</span><span class="tx"><b>${titulo}</b>${sub ? `<span class="s">${sub}</span>` : ""}</span></button>`;
@@ -107,6 +107,7 @@ function renderInicio() {
   const agora = [];
   if (DADOS?.ao_vivo && bp && !podeMarcar()) agora.push(bt("🔴", "Ao vivo", "Acompanhe o placar do jogo", "abrirAba('placar')", "vivo largo"));
   if (podeAba("votar")) agora.push(bt("🗳️", "Votar", pend ? `${pend} votação pendente${pend > 1 ? "s" : ""}` : VT.dados?.jogos?.length || VT.dados?.ciclo ? "Notas da rodada e atributos" : "Nada aberto agora", "abrirAba('votar')", pend ? "dk" : "", pend));
+  if (temPerm("estatisticas")) agora.push(bt("🗓️", "Jogos", "Resultados, fotos e escalações", "abrirAba('jogos')"));
   if (temPerm("estatisticas")) agora.push(bt("⚽", "Times do dia", escalado ? `Jogo de ${dm(escalado.data)} publicado` : "Saem depois do sorteio", "abrirAba('hoje')", escalado ? "vd" : ""));
   // estatísticas e meu
   const fin = finLigado() ? resumoFin() : null;

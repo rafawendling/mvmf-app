@@ -163,6 +163,11 @@ PUT/DELETE com a permissão `foto_jogo`, que o perfil Organizador já tem). Apar
 (`blocoFotoJogo` em estatisticas.js: ver inteira, compartilhar, trocar/remover; input + label por causa do iPhone,
 reduzida para 1600 px no celular) e, por opção, no topo do Resumo da rodada (`imagemResumo(R, comFoto)`).
 
+## Atalhos da tela inicial para Jogos
+Faixa do cabeçalho é botão: "último jogo" abre Jogos com aquele jogo expandido (`abrirJogo(id)` em estatisticas.js; cada `details.game` tem
+`data-jogo`); "próximo jogo · times publicados" abre Times do dia. Botão "Jogos" na seção AGORA (quem tem a permissão `estatisticas`) abre a
+lista fechada.
+
 ## Verso do card
 
 Verso do card: números, últimas rodadas e Parcerias (`parceriasDoSite` em cards.js, últimos 12 meses): melhor dupla

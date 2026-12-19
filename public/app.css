@@ -430,6 +430,8 @@ body:not(.com-kpis) header.hero{padding-bottom:34px}
 .hero-info{position:relative;z-index:1;margin-top:14px}
 body:not(.em-inicio) .hero-info{display:none}
 .hero-info .hi{display:inline-flex;flex-direction:column;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.18);border-radius:13px;padding:9px 14px}
+.hero-info button.hi{font:inherit;color:inherit;text-align:left;cursor:pointer;position:relative;padding-right:34px}
+.hero-info .hi-seta{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:22px;font-style:normal;opacity:.8}
 .hero-info .hi span{font-size:11px;font-weight:700;letter-spacing:.6px;opacity:.8}.hero-info .hi b{font-size:16px}
 .voltar{margin:14px 0 -4px}
 .em-inicio .voltar{display:none}

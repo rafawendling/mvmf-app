@@ -375,6 +375,11 @@ async function fjRecarregar(id) {
   const d = [...document.querySelectorAll("#lista-jogos details.game")].find(x => x.querySelector(`#fj-msg-${id}`));
   if (d) { d.open = true; d.querySelector(".fj").scrollIntoView({ block: "center" }); }
 }
+function abrirJogo(id) {
+  abrirAba("jogos");
+  const d = document.querySelector(`#lista-jogos details.game[data-jogo="${id}"]`);
+  if (d) { d.open = true; d.scrollIntoView({ block: "start" }); scrollBy(0, -70); }
+}
 function fjVer(url) {
   const o = document.createElement("div"); o.className = "fj-cheia";
   o.innerHTML = `<img src="${url}" alt="Foto do jogo"><button class="fj-x" aria-label="Fechar">✕</button>`;
@@ -400,7 +405,7 @@ function renderJogos(){
       destaquesLigados() && g.artilheiros.length ? `⚽ Artilheiro: ${nomes(g.artilheiros)} (${g.artilheiros[0].gols})` : "",
       destaquesLigados() && g.paredoes.length ? `🧤 Paredão: ${nomes(g.paredoes)}` : ""].filter(Boolean);
     const cq = dq.length ? `<div class="cq">${dq.join(" · ")}</div>` : "";
-    return `<details class="game" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}${fotoDoJogo(g.id) ? ` <span class="tem-foto" title="Tem foto do jogo">📷</span>` : ""}</div>
+    return `<details class="game" data-jogo="${g.id}" ${g.craques.length ? `ontoggle="if(this.open)mostrarCraqueJogo(this, ${g.id})"` : ""}><summary><div class="d">Jogo ${g.n} · ${fmtDia(g.date)} ${fmtData(g.date)}${fotoDoJogo(g.id) ? ` <span class="tem-foto" title="Tem foto do jogo">📷</span>` : ""}</div>
       <div class="team a ${g.venc === "Azul" ? "win" : ""}">Azul</div><div class="score">${g.gA} x ${g.gV}</div><div class="team v ${g.venc === "Verde" ? "win" : ""}">Verde</div>
       ${cq}</summary>
       <div class="lineups"><ul class="a">${a.map(li).join("")}</ul><ul class="v">${v.map(li).join("")}</ul></div>${lancesJogo(g.id)}<div class="jogo-craque"></div>
