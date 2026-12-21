@@ -51,6 +51,9 @@ Visual: `cards_faixas = 0` → card padrão azul/verde e destaque preto/dourado 
 
 Craque da rodada: maior média do grupo após a votação encerrar (empate: todos; mínimo de max(3, `votos_min`) votos), calculado em `craquesDasRodadas`;
 conta como estatística (Destaques, ficha), aparece em Jogos e no topo de Cards e gera PNG (canvas) para o WhatsApp.
+Aviso do craque: `notif_craque_automatico` (padrão desligado). Ligado, o cron envia quando a votação encerra; desligado, só pelo botão
+em Administração › Votações (`/api/admin/votacoes/:id/avisar-craque`, permissão `craque_aviso`, que nenhum perfil tem além do admin até ser marcada).
+Só sai se houver craque, uma vez por jogo (`notif_enviadas`).
 O card do craque não mostra nota geral nem atributos (e não vira): nota da rodada no canto e quadros do jogo (gols ou sofridos, placar, votos).
 
 ## Avaliação de atributos

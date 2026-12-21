@@ -36,6 +36,7 @@ const CFG_GRUPOS = [
   { t: "🔔 Notificações", d: "Avisos no celular de quem ativou em Minha conta. Cada pessoa liga ou desliga cada tipo de aviso.", itens: [
     { k: "modulo_notificacoes", tipo: "tog", t: "Notificações ligadas", d: "Desligado: o app não manda nenhum aviso para ninguém." },
     { k: "notif_lembrete_presenca_horas", tipo: "num", t: "Lembrete de quem não respondeu a lista", d: "Quantas horas antes de a lista fechar. Vai só para os fixos que ainda não responderam.", un: "h antes", min: 1, max: 96, calc: "lembrete", se: "modulo_notificacoes" },
+    { k: "notif_craque_automatico", tipo: "tog", t: "Aviso do craque automático", d: "Ligado: sai sozinho quando a votação encerra. Desligado: só sai quando for enviado em Administração › Votações.", se: "modulo_notificacoes" },
     { k: "notif_lembrete_voto_horas", tipo: "num", t: "Lembrete de votar", d: "Quantas horas antes de a votação fechar. Vai para quem jogou e ainda não votou.", un: "h antes", min: 1, max: 72, se: "modulo_notificacoes" },
   ] },
   { t: "🌤️ Previsão do tempo e calendário", d: "Previsão para o horário do jogo, no local cadastrado em Jogo da semana.", itens: [

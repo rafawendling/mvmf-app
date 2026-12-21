@@ -301,3 +301,33 @@ test("nota geral: números dos jogos só dos últimos 12 meses (não zera na vir
   const nota = id => r.jogadores.find(x => x.id === id).overall;
   assert.ok(nota(2) > nota(1), `os gols de 2025 (mais de 12 meses) não contam: J1 ${nota(1)} × J2 ${nota(2)}`);
 });
+
+test("aviso do craque: desligado por padrão, envio pelo admin só com craque e uma vez", async () => {
+  const { env, DB, chamar } = ambiente();
+  const ckAdm = await entrarAdmin(chamar);
+  assert.equal((await DB.prepare("SELECT valor FROM config WHERE chave = 'notif_craque_automatico'").first()).valor, "0");
+  await DB.prepare("UPDATE config SET valor = '1' WHERE chave = 'modulo_notificacoes'").run();
+  const jg = await DB.prepare("SELECT id FROM jogos WHERE status = 'finalizado' ORDER BY data DESC LIMIT 1").first();
+  await DB.prepare("UPDATE jogos SET votacao_ate = ? WHERE id = ?").bind(new Date(Date.now() - 60000).toISOString(), jg.id).run();
+  const enviados = async () => (await DB.prepare("SELECT COUNT(*) AS n FROM notif_enviadas WHERE chave = ?").bind("craque:" + jg.id).first()).n;
+  const rodarCron = async () => { const p = []; await worker.scheduled({}, env, { waitUntil: x => p.push(x) }); await Promise.all(p); };
+  const avisar = ck => chamar("POST", `/api/admin/votacoes/${jg.id}/avisar-craque`, null, ck);
+  const doJogo = async () => (await chamar("GET", "/api/admin/votacoes", null, ckAdm)).corpo.jogos.find(j => j.id === jg.id);
+
+  assert.equal((await avisar(ckAdm)).status, 400, "sem craque");
+  const ps = (await DB.prepare("SELECT jogador_id FROM participacoes WHERE jogo_id = ? LIMIT 4").bind(jg.id).all()).results;
+  for (const v of ps.slice(1)) await DB.prepare("INSERT INTO votos (jogo_id, votante_id, avaliado_id, nota) VALUES (?, ?, ?, 5)").bind(jg.id, v.jogador_id, ps[0].jogador_id).run();
+  await rodarCron();
+  assert.equal(await enviados(), 0, "automático desligado");
+  assert.equal((await doJogo()).tem_craque, true);
+  const yuri = await entrarJogador(chamar, ckAdm, "Yuri", "51966665555");
+  assert.equal((await avisar(yuri.ck)).status, 403, "perfil sem a permissão");
+  assert.equal((await avisar(ckAdm)).status, 200);
+  assert.ok((await doJogo()).aviso_craque_em);
+  assert.equal((await avisar(ckAdm)).status, 409, "uma vez só");
+
+  await DB.prepare("DELETE FROM notif_enviadas").run();
+  await DB.prepare("UPDATE config SET valor = '1' WHERE chave = 'notif_craque_automatico'").run();
+  await rodarCron();
+  assert.equal(await enviados(), 1, "automático ligado");
+});

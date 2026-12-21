@@ -30,6 +30,7 @@ export const PERMISSOES = [
   ["churrasco", "Organizar o churrasco (lista, convidados, gastos e acerto)", "Jogo da semana"],
   ["votar", "Votar nas rodadas e nos atributos (fixos que jogaram)", "Votação e cards"],
   ["votacoes", "Abrir e encerrar votações e avaliações", "Votação e cards"],
+  ["craque_aviso", "Enviar o aviso do craque da rodada", "Votação e cards"],
   ["cards_todos", "Ver todos os cards, mesmo antes de liberar", "Votação e cards"],
   ["fin_propria", "Ver a própria situação financeira", "Financeiro"],
   ["fin_caixa", "Ver a situação do caixa", "Financeiro"],
@@ -211,6 +212,8 @@ async function rotear(req, env, url) {
     let perms = (m === "GET" && PERM_ADMIN_LEITURA[rec]) || PERM_ADMIN[rec] || ["acessos"];
     if (rec === "jogos" && m === "PUT") perms = ["lancar_jogos", "sorteio", "placar_vivo"];   // o sorteio publica a escalação
     if (rec === "config" && m === "PUT") perms = ["config", "votacoes"];                     // votações liga/desliga os cards
+    if (rec === "votacoes" && m === "GET") perms = ["votacoes", "craque_aviso"];
+    if (rec === "votacoes" && acao === "avisar-craque") perms = ["craque_aviso"];
     const adm = await exigir(req, env, ...perms);
     if (rec === "jogos" && m === "PUT" && !pode(adm, "lancar_jogos")) {
       const b = await req.clone().json().catch(() => ({}));
@@ -252,6 +255,7 @@ async function rotear(req, env, url) {
     if (rec === "regras" && m === "DELETE" && id) return adminExcluirRegra(env, +id);
     if (rec === "log" && m === "GET") return adminLog(env);
     if (rec === "votacoes" && m === "GET") return adminVotacoes(env);
+    if (rec === "votacoes" && m === "POST" && id && acao === "avisar-craque") return adminAvisarCraque(env, +id);
     if (rec === "votacoes" && m === "POST" && id && acao) return adminAcaoVotacao(env, +id, acao);
     if (rec === "ciclos" && m === "POST" && !id) return adminAbrirCiclo(env, await req.json().catch(() => ({})));
     if (rec === "ciclos" && m === "POST" && id && acao === "prazo") return adminPrazoCiclo(env, +id, await corpo(req));
@@ -618,6 +622,29 @@ async function processarFila(env, max = 10) {
   if (st.length) await env.DB.batch(st);
   return r.results.length;
 }
+const avisarCraque = (env, g) => notificar(env, null, "craque", { titulo: `⭐ Saiu o craque da rodada de ${dataCurta(g.data)}`, corpo: "Veja o card, o artilheiro, o paredão e o resumo da rodada.", url: "/#jogos" }, "craque:" + g.id);
+/** Quais destes jogos (votação já encerrada) têm craque da rodada. */
+async function jogosComCraque(env, ids) {
+  const lista = JSON.stringify(ids);
+  const [jogos, part, votos] = await env.DB.batch([
+    env.DB.prepare("SELECT id, data FROM jogos WHERE id IN (SELECT value FROM json_each(?))").bind(lista),
+    env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, gols, gols_contra FROM participacoes WHERE jogo_id IN (SELECT value FROM json_each(?))").bind(lista),
+    env.DB.prepare("SELECT jogo_id, avaliado_id, nota FROM votos WHERE jogo_id IN (SELECT value FROM json_each(?))").bind(lista),
+  ]);
+  const config = await lerConfigObj(env);
+  return new Set(craquesDasRodadas({ jogos: jogos.results, participacoes: part.results, votos: votos.results, config }).map(c => c.jogo_id));
+}
+async function adminAvisarCraque(env, jogoId) {
+  const g = await env.DB.prepare("SELECT id, data, votacao_ate FROM jogos WHERE id = ? AND status = 'finalizado'").bind(jogoId).first();
+  if (!g) falha(404, "Jogo finalizado não encontrado.");
+  if (!g.votacao_ate || g.votacao_ate > agora()) falha(400, "A votação deste jogo ainda não encerrou.");
+  if (!(await jogosComCraque(env, [g.id])).has(g.id)) falha(400, "Este jogo não tem craque: ninguém recebeu o mínimo de votos.");
+  const ligado = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_notificacoes'").first();
+  if (Number(ligado?.valor ?? 0) !== 1) falha(400, "As notificações estão desligadas nas Configurações.");
+  if (await env.DB.prepare("SELECT 1 AS x FROM notif_enviadas WHERE chave = ?").bind("craque:" + g.id).first()) falha(409, "O aviso deste jogo já foi enviado.");
+  const aparelhos = await avisarCraque(env, g);
+  return json({ ok: true, aparelhos });
+}
 /** Roda a cada minuto (cron): lista aberta, lembretes, craque e o envio da fila. */
 async function tarefasAgendadas(env) {
   const cfg = await lerConfigTexto(env);
@@ -650,8 +677,11 @@ async function tarefasAgendadas(env) {
       await notificar(env, falta.results.map(x => x.jogador_id), "lembrete_voto",
         { titulo: "🗳️ Falta o seu voto", corpo: `A votação do jogo de ${dataCurta(g.data)} fecha em breve.`, url: "/#votar" }, "lembrete-voto:" + g.id);
     }
-    for (const g of fechadas.results)
-      await notificar(env, null, "craque", { titulo: `⭐ Saiu o craque da rodada de ${dataCurta(g.data)}`, corpo: "Veja o card, o artilheiro, o paredão e o resumo da rodada.", url: "/#jogos" }, "craque:" + g.id);
+    // automático desligado (padrão): o aviso só sai pelo botão em Administração › Votações
+    if (num(cfg.notif_craque_automatico, 0) === 1 && fechadas.results.length) {
+      const comCraque = await jogosComCraque(env, fechadas.results.map(g => g.id));
+      for (const g of fechadas.results) if (comCraque.has(g.id)) await avisarCraque(env, g);
+    }
   }
   await alertaChuva(env, cfg).catch(e => console.error("chuva", e));
   await processarFila(env, 10);
@@ -1661,9 +1691,14 @@ async function adminVotacoes(env) {
     env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('votacao_prazo_horas','ciclo_prazo_dias','revisao_atributos_meses')"),
   ]);
   const st = ate => (!ate ? "sem" : ate > agoraIso ? "aberta" : "encerrada");
+  const ids = jogos.results.map(j => j.id);
+  const comCraque = await jogosComCraque(env, ids);
+  const enviados = await env.DB.prepare("SELECT chave, quando FROM notif_enviadas WHERE chave IN (SELECT 'craque:' || value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+  const avisoEm = new Map(enviados.results.map(x => [x.chave, x.quando]));
   return json({
     agora: agoraIso,
-    jogos: jogos.results.map(j => ({ ...j, situacao: st(j.votacao_ate), faltam: JSON.parse(j.faltam || "[]") })),
+    jogos: jogos.results.map(j => ({ ...j, situacao: st(j.votacao_ate), faltam: JSON.parse(j.faltam || "[]"),
+      tem_craque: st(j.votacao_ate) === "encerrada" && comCraque.has(j.id), aviso_craque_em: avisoEm.get("craque:" + j.id) || null })),
     ciclos: ciclos.results.map(c => ({ ...c, situacao: c.status === "aberto" && c.fim > agoraIso ? "aberto" : "encerrado", faltam: JSON.parse(c.faltam || "[]") })),
     config: Object.fromEntries(cfg.results.map(c => [c.chave, Number(c.valor)])),
   });

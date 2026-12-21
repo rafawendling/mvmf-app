@@ -32,7 +32,7 @@ Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**:
 | `public/js/config.js` | Tela de Configurações (`CFG_GRUPOS`) |
 | `public/js/notificacoes.js`, `public/sw.js` | Inscrição nas notificações e service worker |
 | `public/app.css` | Estilos |
-| `migrations/` | Esquema do D1, numerado (última: 0027) |
+| `migrations/` | Esquema do D1, numerado (última: 0028) |
 | `test/` | Testes (`*.test.mjs`), banco simulado (`d1-local.mjs`), servidor local (`servidor-local.mjs`) |
 | `scripts/gerar_seed.py`, `dados/` | Importação dos jogos de 2026 (não mexer sem pedido) |
 

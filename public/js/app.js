@@ -214,14 +214,14 @@ const dataHora = s => s ? new Date(s.replace(" ", "T") + (s.includes("T") ? "" :
 const formatarCel = c => c ? c.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") : "";
 
 /* abas da administração e a permissão de cada uma */
-const ABAS_ADMIN = [["sorteio", "🎲 Sorteio", "sorteio"], ["lancar", "🗓️ Lançar jogo", "lancar_jogos"], ["votacoes", "🗳️ Votações", "votacoes"],
+const ABAS_ADMIN = [["sorteio", "🎲 Sorteio", "sorteio"], ["lancar", "🗓️ Lançar jogo", "lancar_jogos"], ["votacoes", "🗳️ Votações", ["votacoes", "craque_aviso"]],
   ["jogadores", "👥 Jogadores", "jogadores"], ["fotos", "📸 Fotos", "jogadores"], ["notas", "⭐ Notas", "jogadores"],
   ["acessos", "🔑 Acessos", "acessos"], ["perfis", "🔐 Perfis", "acessos"], ["regras", "🔀 Regras do sorteio", "config"],
   ["config", "⚙️ Configurações", "config"], ["log", "📜 Registro", "acessos"]];
 const ADMIN_BOTOES = [["sorteio", "🎲", "Sorteio", "Sortear e publicar os times"], ["lancar", "📝", "Lançar jogo", "Resultado e gols"],
   ["votacoes", "🗳️", "Votações", "Rodadas, atributos e cards"], ["jogadores", "👥", "Jogadores", "Cadastro, fotos e notas"],
   ["acessos", "🔐", "Acessos e perfis", "Aprovar e dar permissões"], ["config", "⚙️", "Configurações", "Regras e ajustes"]];
-const abasAdmin = () => ABAS_ADMIN.filter(a => temPerm(a[2]));
+const abasAdmin = () => ABAS_ADMIN.filter(a => [].concat(a[2]).some(p => temPerm(p)));
 /* cada botão da tela inicial abre só as abas do seu assunto (mesma divisão da tela inicial) */
 const GRUPOS_ADMIN = [["Sorteio", ["sorteio", "regras"]], ["Lançar jogo", ["lancar"]], ["Votações", ["votacoes"]],
   ["Jogadores", ["jogadores", "fotos", "notas"]], ["Acessos e perfis", ["acessos", "perfis", "log"]], ["Configurações", ["config", "regras"]]];
@@ -398,7 +398,21 @@ async function admSalvarNotas() {
 }
 
 /* ---------------------------------------------------------------- votações (admin) */
+const admAvisoCraqueHtml = j => !temPerm("craque_aviso") || !j.tem_craque ? ""
+  : j.aviso_craque_em ? `<small class="note">✓ Aviso enviado em ${new Date(j.aviso_craque_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</small>`
+    : `<button class="btn ok peq" onclick="admAvisarCraque(${j.id},'${j.data}')">⭐ Enviar aviso do craque</button>`;
+async function admAvisarCraque(id, data) {
+  if (!confirm(`Enviar o aviso do craque de ${data.split("-").reverse().join("/")} para todos?`)) return;
+  try { await API("POST", `/api/admin/votacoes/${id}/avisar-craque`); renderAdmin("votacoes"); } catch (e) { alert(e.message); }
+}
 async function admVotacoes(c) {
+  if (!temPerm("votacoes")) {  // perfil que só envia o aviso do craque
+    const { jogos } = await API("GET", "/api/admin/votacoes");
+    c.innerHTML = `<div class="card"><h3>Aviso do craque</h3><div class="tbl"><table class="lista-adm"><tbody>
+      ${jogos.filter(j => j.tem_craque).map(j => `<tr><td><b>${j.data.split("-").reverse().join("/")}</b></td><td class="acoes">${admAvisoCraqueHtml(j)}</td></tr>`).join("") || `<tr><td>Nenhuma rodada com craque ainda.</td></tr>`}
+    </tbody></table></div></div>`;
+    return;
+  }
   const [v, cfg, jg] = await Promise.all([API("GET", "/api/admin/votacoes"), API("GET", "/api/admin/config"), API("GET", "/api/admin/jogadores")]);
   const total = typeof S !== "undefined" && S ? S.total : 0;
   const convs = jg.jogadores.filter(j => j.ativo && j.tipo === "Convidado").sort((a, b) => b.jogos - a.jogos || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -426,7 +440,7 @@ async function admVotacoes(c) {
     <p class="note">Ao finalizar um jogo em “Lançar jogo”, a votação abre sozinha por ${v.config.votacao_prazo_horas} horas. Só os fixos que jogaram votam.
       A nota só conta depois que a votação encerra. Você vê quem falta votar, nunca o voto de ninguém.</p>
     <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogo</th><th>Situação</th><th>Votaram</th><th>Faltam</th><th></th></tr></thead><tbody>
-    ${v.jogos.map(j => `<tr><td><b>${dt(j.data)}</b></td><td>${sit[j.situacao]}${j.situacao === "aberta" ? `<br><small class="note">até ${fmt(j.votacao_ate)}</small>` : ""}</td>
+    ${v.jogos.map(j => `<tr><td><b>${dt(j.data)}</b></td><td>${sit[j.situacao]}${j.situacao === "aberta" ? `<br><small class="note">até ${fmt(j.votacao_ate)}</small>` : ""}${admAvisoCraqueHtml(j) ? `<div style="margin-top:6px">${admAvisoCraqueHtml(j)}</div>` : ""}</td>
       <td>${j.votaram} de ${j.eleitores}</td><td><small>${j.situacao === "aberta" ? esc(j.faltam.join(", ")) || "ninguém 🎉" : ""}</small></td>
       <td class="acoes">${j.situacao === "aberta"
         ? `<button class="btn sec peq" onclick="admVotacao(${j.id},'encerrar')">Encerrar</button> <button class="btn sec peq" onclick="admAvisoWhats('${j.data}','${j.votacao_ate}')">📋 Aviso</button>`
