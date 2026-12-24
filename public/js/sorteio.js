@@ -236,7 +236,8 @@ const SR = (() => {
       const azul = paraMotor(Object.keys(E.times).filter(k => E.times[k].time === "Azul" && !["gol", "golres"].includes(E.times[k].papel)).map(Number));
       const verde = paraMotor(Object.keys(E.times).filter(k => E.times[k].time === "Verde" && !["gol", "golres"].includes(E.times[k].papel)).map(Number));
       const [novo] = paraMotor([id]);
-      const sug = MotorSorteio.sugerirTime(novo, azul, verde, B.regras, B.config.peso_regra_preferencial ?? 1.5);
+      const sug = MotorSorteio.sugerirTime(novo, azul, verde, B.regras, B.config.peso_regra_preferencial ?? 1.5,
+        Object.fromEntries(Object.entries(E.times).filter(([, v]) => ["gol", "golres"].includes(v.papel)).map(([k, v]) => [k, v.time === "Azul" ? "A" : "B"])));
       const time = confirm(`${novo.nome} chegou. Sugestão: time ${sug}.\n\nOK = ${sug} · Cancelar = ${sug === "Azul" ? "Verde" : "Azul"}`) ? sug : (sug === "Azul" ? "Verde" : "Azul");
       E.presentes = [...new Set([...E.presentes, id])];
       E.times[id] = { time, papel: "reserva" };

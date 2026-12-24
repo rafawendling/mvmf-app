@@ -812,3 +812,21 @@ label.btn{display:inline-block;cursor:pointer}
   background:var(--navy);color:#fff;border-radius:14px;padding:12px 14px;font-weight:700;font-size:14px;transition:top .2s;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #pl-desf.on{top:calc(12px + env(safe-area-inset-top))}
 #pl-desf button{border:0;border-radius:10px;background:#fff;color:var(--navy);font:inherit;font-size:14px;font-weight:800;padding:8px 12px;cursor:pointer;white-space:nowrap}
+
+/* ---- ajustes de 24/12/2026 ---- */
+[hidden]{display:none!important}
+/* respiro entre blocos empilhados (antes ficavam colados) */
+:is(#presenca,#lista-org,#conta-corpo,#votar,#churrasco,#fin-corpo,#adm-corpo,#placar,#cards,#times-dia,#notif-corpo)>.card+*,
+:is(#presenca,#lista-org,#conta-corpo,#votar,#churrasco,#fin-corpo,#adm-corpo,#placar,#cards,#times-dia,#notif-corpo)>*+.card{margin-top:12px}
+#conta-corpo>#notif-corpo:not(:empty){margin-top:12px}
+.voltar{margin-bottom:10px}
+body:not(.em-stats) #avisos{display:none}
+.loc-busca input{min-width:0}
+#churrasco .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.op-imp{grid-template-columns:1fr auto;cursor:default}.op-imp small{grid-column:1/-1}.op-imp select{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.in-sit .in-tp{font:inherit;font-size:16px;padding:6px 4px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}.in-sit .in-sal{margin-top:4px}
+.nt-faixa{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px;padding:12px 14px}.nt-faixa small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}.nt-bts{display:flex;flex-direction:column;gap:6px;flex:none}
+/* a data do cabeçalho não encosta mais na faixa branca */
+body:not(.em-inicio) header.hero{padding-bottom:56px}
+#placar>.pl-times{margin-top:12px}
+.log-ev{white-space:normal!important;min-width:150px}

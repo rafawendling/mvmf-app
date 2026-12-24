@@ -62,12 +62,15 @@
     return d;
   }
 
-  function custo(A, B, ctx) {
-    const fA = soma(A, j => j.nota), fB = soma(B, j => j.nota);
-    let c = Math.abs(fA - fB);
-    c += ctx.pesoPosicao * desequilibrioPosicoes(A, B);
-    const ladoDe = {};
-    A.forEach(j => ladoDe[j.id] = "A"); B.forEach(j => ladoDe[j.id] = "B");
+  /** Lados possíveis dos goleiros titulares do dia (um por time). */
+  function opcoesGoleiros(gks) {
+    if (!gks.length) return [{}];
+    if (gks.length === 1) return [{ [gks[0].id]: "A" }, { [gks[0].id]: "B" }];
+    return [{ [gks[0].id]: "A", [gks[1].id]: "B" }, { [gks[0].id]: "B", [gks[1].id]: "A" }];
+  }
+  /** Custo das regras quebradas, dado o lado de cada um ({id: "A"|"B"}). */
+  function custoRegras(ladoDe, ctx) {
+    let c = 0;
     for (const r of ctx.regras) {
       // time fixo (um jogador)
       if (TIME_FIXO[r.regra]) {
@@ -91,6 +94,17 @@
       // "sempre que possível": acima de qualquer desequilíbrio, abaixo das obrigatórias
       if (r.regra === "sp_separados" && a === b) c += 30;
     }
+    return c;
+  }
+
+  function custo(A, B, ctx) {
+    const fA = soma(A, j => j.nota), fB = soma(B, j => j.nota);
+    let c = Math.abs(fA - fB);
+    c += ctx.pesoPosicao * desequilibrioPosicoes(A, B);
+    const ladoDe = {};
+    A.forEach(j => ladoDe[j.id] = "A"); B.forEach(j => ladoDe[j.id] = "B");
+    // regras: valem também para os goleiros (conta a melhor forma de colocar os dois no gol)
+    if (ctx.regras.length) c += Math.min(...(ctx.opcoesGol || [{}]).map(op => custoRegras({ ...ctx.ladosFixos, ...op, ...ladoDe }, ctx)));
     // opção: convidados espalhados entre os times
     if (ctx.dividirConvidados) {
       const d = Math.abs(A.filter(j => j.tipo === "Convidado").length - B.filter(j => j.tipo === "Convidado").length);
@@ -181,6 +195,9 @@
     const compensar = extras.length % 2 === 1 && linha.length % 2 === 1;
     if (extras.length) avisos.push(`Goleiro extra: ${extras.map(j => j.nome).join(", ")} fica de reserva de gol (fora dos potes e da força), ${extras.length === 1 ? "no " + (ladoExtra0 === "A" ? "Azul" : "Verde") : "um em cada time"}.`);
 
+    ctx.opcoesGol = opcoesGoleiros(gks);
+    ctx.ladosFixos = Object.fromEntries([...resA.map(j => [j.id, "A"]), ...resB.map(j => [j.id, "B"])]);
+
     // busca aleatória respeitando os potes
     const vistos = new Map();
     const tentativas = o.tentativas || 3000;
@@ -209,12 +226,11 @@
     let gkA = null, gkB = null;
     if (gkOrd.length === 2) { if (fA <= fB) [gkA, gkB] = gkOrd; else [gkB, gkA] = gkOrd; }
     else if (gkOrd.length === 1) { if (fA <= fB) gkA = gkOrd[0]; else gkB = gkOrd[0]; }
-    // regra de time fixo para um goleiro do dia: troca os goleiros de lado
-    for (const r of ctx.regras) {
-      const tf = TIME_FIXO[r.regra]; if (!tf) continue;
-      const querA = tf.lado === "A";
-      if ((querA && gkB && gkB.id === r.a) || (!querA && gkA && gkA.id === r.a)) [gkA, gkB] = [gkB, gkA];
-    }
+    // regras que envolvem goleiro (time fixo, juntos, separados): troca os goleiros de lado se isso cumprir melhor
+    const lados = (a, b) => ({ ...ctx.ladosFixos, ...(a ? { [a.id]: "A" } : {}), ...(b ? { [b.id]: "B" } : {}),
+      ...Object.fromEntries([...A.map(j => [j.id, "A"]), ...B.map(j => [j.id, "B"])]) });
+    if (custoRegras(lados(gkB, gkA), ctx) < custoRegras(lados(gkA, gkB), ctx)) [gkA, gkB] = [gkB, gkA];
+    const ladoFinal = lados(gkA, gkB);
     const semGoleiro = [];
     if (!gkA) semGoleiro.push(["Azul", A]);
     if (!gkB) semGoleiro.push(["Verde", B]);
@@ -227,20 +243,20 @@
     const tA = definirTitulares(A, vagas, rng, !!o.rodizio), tB = definirTitulares(B, vagas, rng, !!o.rodizio);
     for (const r of ctx.regras) {
       if (TIME_FIXO[r.regra]) {
-        const j = porId[r.a]; if (!j || gks.includes(j)) continue;
-        const naA = A.some(x => x.id === r.a), quer = TIME_FIXO[r.regra].lado === "A";
+        const j = porId[r.a]; if (!j) continue;
+        const naA = ladoFinal[r.a] === "A", quer = TIME_FIXO[r.regra].lado === "A";
         if (naA !== quer) avisos.push(TIME_FIXO[r.regra].obrigatoria
           ? `Não foi possível colocar ${j.nome} no ${quer ? "Azul" : "Verde"}.`
           : `${j.nome} ficou no ${naA ? "Azul" : "Verde"} (regra preferencial) para os times ficarem equilibrados.`);
         continue;
       }
       if (r.regra === "grupo_espalhado") {
-        const pres = (r.ids || []).filter(id => A.some(x => x.id === id) || B.some(x => x.id === id));
-        if (pres.length >= 2 && (pres.every(id => A.some(x => x.id === id)) || pres.every(id => B.some(x => x.id === id))))
+        const pres = (r.ids || []).filter(id => ladoFinal[id]);
+        if (pres.length >= 2 && pres.every(id => ladoFinal[id] === ladoFinal[pres[0]]))
           avisos.push(`Não foi possível separar o grupo ${pres.map(id => porId[id].nome).join(", ")}.`);
         continue;
       }
-      const ladoA = x => A.some(j => j.id === x), ladoB = x => B.some(j => j.id === x);
+      const ladoA = x => ladoFinal[x] === "A", ladoB = x => ladoFinal[x] === "B";
       const ambos = (ladoA(r.a) || ladoB(r.a)) && (ladoA(r.b) || ladoB(r.b));
       if (!ambos) continue;
       const juntos = (ladoA(r.a) && ladoA(r.b)) || (ladoB(r.a) && ladoB(r.b));
@@ -259,8 +275,8 @@
   }
 
   /** Para quem chegou atrasado: qual time fica mais equilibrado com ele. */
-  function sugerirTime(jogador, azul, verde, regras = [], pesoPref = 1.5) {
-    const ctx = { regras, ultimoLado: {}, pesoPref, pesoPosicao: 1.2 };
+  function sugerirTime(jogador, azul, verde, regras = [], pesoPref = 1.5, ladosFixos = {}) {
+    const ctx = { regras, ladosFixos, ultimoLado: {}, pesoPref, pesoPosicao: 1.2 };
     const cA = custo([...azul, jogador], verde, ctx), cB = custo(azul, [...verde, jogador], ctx);
     return cA <= cB ? "Azul" : "Verde";
   }

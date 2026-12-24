@@ -13,8 +13,7 @@ const diaJogoTxt = (data, hora) => {
 };
 
 async function carregarPresenca() {
-  PR.dados = null;
-  if (!EU || !temPerm("presenca_confirmar", "presenca_gerenciar")) return;
+  if (!EU || !temPerm("presenca_confirmar", "presenca_gerenciar")) { PR.dados = null; return; }
   try { PR.dados = await API("GET", "/api/presenca"); } catch (e) { PR.dados = null; }
   if (PR.dados && !PR.dados.modulo) PR.dados = { ...PR.dados, desligado: true };
 }
@@ -115,13 +114,14 @@ async function renderListaOrg(msg = "") {
   const chip = { nao_aberta: `<span class="chip o">● AINDA FECHADA${L.abre_em ? " · abre " + quandoTxt(L.abre_em) : ""}</span>`,
     aberta: `<span class="chip g">● ABERTA · fecha ${quandoTxt(L.fecha_em)}</span>`, fechada: `<span class="chip">● FECHADA</span>`, encerrada: `<span class="chip">● JOGO JÁ COMEÇOU</span>` }[L.situacao];
   const acao = L.situacao === "nao_aberta" ? `<button class="btn ok pz-larg" onclick="prAbrirAgora()">✋ Abrir a lista agora</button><p class="note">Todos recebem a notificação “Lista aberta”.</p>`
-    : L.situacao === "aberta" ? `<button class="btn sec peq" onclick="prFecharAgora()">Fechar agora</button>` : "";
+    : L.situacao === "aberta" ? `<button class="btn sec peq" onclick="prFecharAgora()">Fechar agora</button>`
+    : L.situacao === "fechada" ? `<button class="btn ok peq" onclick="prAbrirAgora()">Reabrir a lista</button>` : "";
   const item = (x, i) => `<div class="pz-li"><span>${i === null ? "🧤" : `<i>${i + 1}</i>`} ${esc(x.nome)}${x.por_admin ? ' <small class="note">· pelo organizador</small>' : ""}</span>
     <button class="x" title="Tirar da lista" onclick="prMarcar(${x.id}, null)">×</button></div>`;
   if (!PR.jogadores) try { PR.jogadores = (await API("GET", "/api/admin/jogadores")).jogadores.filter(j => j.ativo); } catch (e) { PR.jogadores = []; }
   const marcados = new Set([...d.goleiros, ...d.linha, ...d.fila, ...d.filaGol, ...d.naoVao, ...d.semResposta].map(x => x.id));
   const outros = PR.jogadores.filter(j => !marcados.has(j.id));
-  alvo.innerHTML = `${msg}<div class="card"><div class="pz-cab">${chip}${L.situacao === "aberta" ? acao : ""}</div>
+  alvo.innerHTML = `${msg}<div class="card"><div class="pz-cab">${chip}${L.situacao === "aberta" || L.situacao === "fechada" ? acao : ""}</div>
       ${L.situacao === "nao_aberta" ? acao : ""}
       <div class="pr-cont"><div><b>${d.linha.length}/${L.vagas_linha}</b><span>LINHA</span></div><div><b>${d.goleiros.length}/${L.vagas_gol}</b><span>GOLEIROS</span></div>
       <div><b>${d.fila.length + d.filaGol.length}</b><span>FILA</span></div></div></div>
@@ -181,9 +181,10 @@ async function prMarcar(id, vai, noGol = false) {
   catch (e) { alert(e.message); }
 }
 async function prAbrirAgora() {
-  if (!confirm("Abrir a lista agora? Todos recebem a notificação.")) return;
-  await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { abrirAgora: true });
-  if (document.body.classList.contains("em-inicio")) { await carregarPresenca(); renderInicio(); } else renderListaOrg(`<div class="msg ok">Lista aberta.</div>`);
+  const reabrir = PR.dados.lista.situacao === "fechada";
+  if (!confirm(reabrir ? "Reabrir a lista? Quem ainda não respondeu volta a poder confirmar." : "Abrir a lista agora? Todos recebem a notificação.")) return;
+  try { await API("PUT", `/api/admin/listas/${PR.dados.lista.data}`, { abrirAgora: true }); } catch (e) { return alert(e.message); }
+  if (document.body.classList.contains("em-inicio")) { await carregarPresenca(); renderInicio(); } else renderListaOrg(`<div class="msg ok">${reabrir ? "Lista reaberta" : "Lista aberta"}.</div>`);
 }
 async function prFecharAgora() {
   if (!confirm("Fechar a lista agora? Ninguém mais consegue confirmar; desistir continua valendo até o jogo.")) return;

@@ -67,3 +67,18 @@ async function enviarAviso() {
     $("#av-msg").innerHTML = `<div class="msg ok">Aviso enviado para ${r.aparelhos} aparelho(s).</div>`; $("#av-t").value = $("#av-c").value = ""; }
   catch (e) { $("#av-msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
+/* tela inicial: convite para ativar os avisos neste celular (some por 15 dias em "Agora não") */
+async function faixaNotificacoes() {
+  const alvo = $("#ini-notif"); if (!alvo || !EU) return;
+  try {
+    let depois = 0; try { depois = Number(localStorage.getItem("mvmf-notif-depois")) || 0; } catch (e) {}
+    if (Date.now() < depois) return;
+    const iosSemApp = ehIOS() && !instalado();
+    if (!iosSemApp && (!pushSuportado() || Notification.permission === "denied" || await inscricaoAtual())) return;
+    if (NT.modulo === undefined) NT.modulo = (await API("GET", "/api/push/prefs")).modulo;
+    if (!NT.modulo || !alvo.isConnected) return;
+    alvo.innerHTML = `<div class="card nt-faixa"><div><b>🔔 Receba os avisos do grupo</b><small>${iosSemApp ? "No iPhone, instale o app na tela de início para receber lista, times e votação." : "Lista aberta, times publicados e votação, direto no celular."}</small></div>
+      <div class="nt-bts"><button class="btn ok peq" onclick="abrirAba('conta')${iosSemApp ? "" : ";ativarNotificacoes()"}">${iosSemApp ? "Ver como" : "Ativar"}</button><button class="btn sec peq" onclick="ntDepois()">Agora não</button></div></div>`;
+  } catch (e) {}
+}
+function ntDepois() { try { localStorage.setItem("mvmf-notif-depois", Date.now() + 15 * 86400000); } catch (e) {} $("#ini-notif").innerHTML = ""; }

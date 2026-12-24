@@ -42,12 +42,14 @@ Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**:
   global (`$`, `esc`, `S`, `LC`, `API`): nome novo global não pode repetir um existente.
 - D1 gratuito: até 50 consultas por requisição e 100 parâmetros por consulta. Para gravar listas, use `json_each(?)`
   com um JSON (exemplo: `adminSalvarJogo`).
+- Limite de 50 consultas: nada de consulta dentro de laço por pessoa; avisos diferentes por pessoa saem por `notificarCada`.
+- Atributo `hidden` sempre esconde (regra global no fim do `app.css`).
 - Banco: mudança = arquivo novo `migrations/000N_descricao.sql` (nunca editar migração antiga).
 - Configuração nova: chave na tabela `config` + item em `CFG_GRUPOS` (`public/js/config.js`) com texto explicativo.
 - Segredos (`ADMIN_CELULARES`, `SEGREDO`) ficam em Settings > Variables and Secrets da Cloudflare; chaves VAPID na tabela `chaves`.
 
 ## Testar
-- `npm test` (Node 22+): 57 testes da API com banco simulado. Teste novo para cada regra nova.
+- `npm test` (Node 22+): 65 testes da API com banco simulado. Teste novo para cada regra nova.
 - `npm run local`: app em http://localhost:8787 com os dados de 2026 (admin: celular 51 99999-0000).
 
 ## Publicar e conferir

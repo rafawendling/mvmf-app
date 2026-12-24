@@ -1,8 +1,7 @@
 /* Previsão do tempo do próximo jogo, botão do calendário e imagem "Resumo da rodada" */
 const PV = { d: null };
 async function carregarPrevisao() {
-  PV.d = null;
-  if (!EU) return;
+  if (!EU) { PV.d = null; return; }
   try { PV.d = await API("GET", "/api/previsao"); } catch (e) { PV.d = null; }
 }
 /* quadro da previsão (usado na presença e em Times do dia); data = dia do jogo mostrado na tela */

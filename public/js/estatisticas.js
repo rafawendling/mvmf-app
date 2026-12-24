@@ -44,10 +44,15 @@ const valoresPeriodo = tipo => {
 const nomePeriodo = (per = PER) => per.tipo === "tudo" ? "todos os jogos" : per.tipo === "ano" ? per.val
   : per.tipo === "mes" ? `${NOMES_MES[+per.val.slice(5) - 1]} de ${per.val.slice(0, 4)}` : `${per.val.slice(5)}º semestre de ${per.val.slice(0, 4)}`;
 
-async function carregar(){
+let textoDados = "";
+/* devolve false se nada mudou desde a última vez (atualização silenciosa ao voltar para o app) */
+async function carregar(soSeMudou){
   const resp = await fetch("/api/publico/dados", { cache: "no-store" });
   if (!resp.ok) throw new Error("Não consegui carregar os dados (erro " + resp.status + ").");
-  const D = await resp.json();
+  const txt = await resp.text();
+  if (soSeMudou && txt === textoDados) return false;
+  textoDados = txt;
+  const D = JSON.parse(txt);
   DADOS = D;
   // base: o ano vigente; os anteriores ficam no seletor
   if (PER.tipo !== "tudo" && !valoresPeriodo(PER.tipo).includes(PER.val)) PER.val = valoresPeriodo(PER.tipo)[0] || null;
@@ -66,7 +71,7 @@ function calcular(D, per){
     .sort((a, b) => jogoPor[a.jogo_id].data.localeCompare(jogoPor[b.jogo_id].data) || a.ordem - b.ordem)
     .map((p, i) => ({
       r: i + 1, data: serial(jogoPor[p.jogo_id].data), time: p.time, nome: nomeDe[p.jogador_id] || "",
-      gol: !!p.goleiro, cam: p.camisa ?? "", gols: p.gols || 0, og: p.gols_contra || 0, adv: !!p.advertencia, ast: p.assistencias || 0, def: p.defesas || 0,
+      gol: !!p.goleiro, resGol: !!p.goleiro && p.titular === 0, cam: p.camisa ?? "", gols: p.gols || 0, og: p.gols_contra || 0, adv: !!p.advertencia, ast: p.assistencias || 0, def: p.defesas || 0,
     }));
   const minPct = Number(D.config?.min_presenca ?? 0.3);
   
@@ -107,8 +112,8 @@ function calcular(D, per){
   }
   for (const jg of jogos) {
     for (const t of ["Azul", "Verde"]) {
-      const gk = jg.linhas.filter(l => l.time === t && l.gol).length;
-      if (gk === 0) avisos.push(`${fmtData(jg.date)}: time ${t} sem goleiro marcado . Os jogos do goleiro estão contando como linha.`);
+      const gk = jg.linhas.filter(l => l.time === t && l.gol && !l.resGol).length;
+      if (gk === 0) avisos.push(`${fmtData(jg.date)}: time ${t} sem goleiro marcado. Os jogos do goleiro estão contando como linha.`);
       if (gk > 1) avisos.push(`${fmtData(jg.date)}: time ${t} com ${gk} goleiros marcados.`);
     }
   }
@@ -326,10 +331,15 @@ function lancesJogo(id) {
   const ls = (DADOS.lances || []).filter(l => l.jogo_id === id); if (!ls.length) return "";
   const nome = Object.fromEntries(DADOS.jogadores.map(j => [j.id, j.nome]));
   const ic = { gol: "⚽", gol_contra: "↩️", defesa: "🧤" };
+  // gol corrigido depois em Lançar jogo não tem minuto: aparece no fim
+  const semMin = DADOS.participacoes.filter(p => p.jogo_id === id).flatMap(p => [["gol", "gols"], ["gol_contra", "gols_contra"]].map(([t, k]) => {
+    const n = (p[k] || 0) - ls.filter(l => l.tipo === t && l.jogador_id === p.jogador_id).length;
+    return n > 0 ? `${ic[t]} ${esc(nome[p.jogador_id])}${t === "gol_contra" ? " (contra)" : ""}${n > 1 ? " ×" + n : ""} <i>(sem minuto)</i>` : "";
+  })).filter(Boolean);
   return `<div class="jogo-lances"><b>Lances</b> · ${ls.filter(l => l.tipo !== "assistencia").map(l => {
     const a = ls.find(x => x.ref_id === l.id);
     return `${l.tempo === 2 ? "2ºT " : l.tempo === 1 && ls.some(x => x.tempo === 2) ? "1ºT " : ""}${l.minuto}' ${ic[l.tipo]} ${esc(nome[l.jogador_id])}${l.tipo === "gol_contra" ? " (contra)" : ""}${a ? ` <i>(${esc(nome[a.jogador_id])})</i>` : ""}`;
-  }).join(" · ")}</div>`;
+  }).concat(semMin).join(" · ")}</div>`;
 }
 /* foto do grupo antes do jogo: todos veem; quem tem foto_jogo envia, troca ou remove */
 const fotoDoJogo = id => (DADOS.fotos_jogo || []).find(f => f.jogo_id === id);
@@ -420,7 +430,7 @@ function renderKPIs(){
   const emp = S.total - vA - vV, gA = S.jogos.reduce((s, g) => s + g.gA, 0), gV = S.jogos.reduce((s, g) => s + g.gV, 0);
   const ult = S.jogos[S.jogos.length - 1];
   const ultA = SA.jogos[SA.jogos.length - 1];
-  $("#atualizado").textContent = ultA ? `Atualizado até ${fmtData(ultA.date)} · ${SA.total} jogo${SA.total === 1 ? "" : "s"}` : "Sem jogos lançados";
+  $("#atualizado").textContent = ultA ? `Até ${fmtData(ultA.date).slice(0, 5)} · ${SA.total} jogo${SA.total === 1 ? "" : "s"}` : "Sem jogos lançados";
   const k = (l, v, s = "", c = "") => `<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   $("#kpis").innerHTML = k("Jogos", S.total, `${S.players.filter(p => p.jt).length} jogadores diferentes`) +
     k("Vitórias Azul", vA, S.total ? pct(vA / S.total) : "", "azul") + k("Vitórias Verde", vV, S.total ? pct(vV / S.total) : "", "verde") +
@@ -466,16 +476,18 @@ function ligarEventos(){
 
 /* ---------- Inicialização (chamada pelo app.js) ---------- */
 let eventosLigados = false;
-async function iniciarEstatisticas(){
+async function iniciarEstatisticas(silencioso){
   if (typeof temPerm === "function" && !temPerm("estatisticas")) { DADOS = null; return; }
-  $("#loading").style.display = "block";
+  if (!silencioso) $("#loading").style.display = "block";
   try {
-    await carregar();
+    if (await carregar(silencioso) === false) return;
+    $("#err").style.display = "none";
     renderPeriodo(); renderKPIs(); renderClassif(); renderCompleto(); renderDestaques(); renderJogos();
-    $("#avisos").innerHTML = S.avisos.length ? `<div class="warn"><b>⚠ Conferir nos lançamentos:</b><ul>${S.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>` : "";
+    $("#avisos").innerHTML = S.avisos.length && temPerm("lancar_jogos") ? `<div class="warn"><b>⚠ Conferir nos lançamentos:</b><ul>${S.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>` : "";
     if (!eventosLigados) { ligarEventos(); eventosLigados = true; }
     if (typeof renderTimesDoDia === "function") renderTimesDoDia();
   } catch (e) {
+    if (silencioso) return;
     console.error(e);
     $("#err").style.display = "block";
     $("#err").innerHTML = `<b>Não foi possível carregar os dados.</b><br>${esc(e.message)}`;

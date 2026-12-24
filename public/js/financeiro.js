@@ -9,11 +9,17 @@ const desdeTxt = m => m === "anterior" ? "de antes do app" : "desde " + mesTxt(m
 const mesChip = m => m === "anterior" ? "ANT" : MESES_CURTOS[+m.slice(5, 7) - 1].toUpperCase();
 const finPerm = () => temPerm("fin_propria", "fin_caixa", "fin_todos", "fin_lancar");
 const finLigado = () => !!FN.dados?.modulo && finPerm();
-const valorDigitado = v => Number(String(v || "").trim().replace(/\./g, "").replace(",", "."));
+/* aceita "70,50", "70.50", "1.200", "1.200,00" e "R$ 70" (mesma regra de valorOk no servidor); texto inválido vira NaN */
+function valorDigitado(v) {
+  let t = String(v ?? "").replace(/R\$|\s/g, "").replace(/[−–]/g, "-");
+  if (!t) return 0;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Math.round(Number(t) * 100) / 100 : NaN;
+}
 
 async function carregarFin() {
-  FN.dados = null;
-  if (!EU || !finPerm()) return;
+  if (!EU || !finPerm()) { FN.dados = null; return; }
   try { FN.dados = await API("GET", "/api/fin"); } catch (e) { FN.dados = null; }
 }
 /* texto e cor do botão na tela inicial */
@@ -91,7 +97,7 @@ function finResumo(c) {
         <p class="note">Cada mês vence no último dia. O pagamento quita primeiro o mês mais antigo.${s.valorAtual ? ` Sua mensalidade: ${brl(s.valorAtual)}.` : ""}</p>
         ${blocoPix(D)}</div>`);
     } else h.push(`<div class="card"><h3>Pix do time</h3>${blocoPix(D)}</div>`);
-    if (D.eu.pagamentos.length) h.push(`<div class="card"><h3>Meus pagamentos</h3>${D.eu.pagamentos.map(p => `<div class="fn-li"><span>${dm(p.data)}${p.forma ? " · " + esc(p.forma) : ""}${p.tipo === "convidado" ? " · convidado" : ""}</span><b>${brl(p.valor)}</b></div>`).join("")}</div>`);
+    if (D.eu.pagamentos.length) h.push(`<div class="card"><h3>Meus pagamentos</h3>${D.eu.pagamentos.map(p => `<div class="fn-li"><span>${dm(p.data)}${p.forma ? " · " + esc(p.forma) : ""}${p.tipo === "convidado" ? " · convidado" : p.tipo === "receita" ? " · churrasco" : ""}</span><b>${brl(p.valor)}</b></div>`).join("")}</div>`);
   } else if (D.pix.chave) h.push(`<div class="card"><h3>Pix do time</h3>${blocoPix(D)}</div>`);
   if (D.caixa) h.push(blocoCaixa(D));
   c.innerHTML = h.join("") || `<p class="note">Nada para mostrar ainda.</p>`;
@@ -226,12 +232,13 @@ function finAjustes(c) {
     <div class="form-grid"><label class="campo"><span>Data de corte</span><input id="in-corte" type="date" value="${A.corte}"></label>
       <label class="campo"><span>Saldo do caixa nessa data (R$)</span><input id="in-caixa" inputmode="decimal" value="${num(A.caixaInicial)}"></label></div>
     <div class="fn-todos"><span>Mensalidade de todos:</span><input id="in-todos" inputmode="decimal" placeholder="70,00"><button class="btn sec mini-bt" onclick="document.querySelectorAll('.in-val').forEach(i=>{if(!i.value)i.value=$('#in-todos').value})">Preencher vazios</button></div>
-    <div class="tbl"><table class="fn-tab"><thead><tr><th style="text-align:left">Mensalista</th><th>R$/mês</th><th>Saldo (−/+)</th></tr></thead><tbody>
+    <div class="tbl"><table class="fn-tab"><thead><tr><th style="text-align:left">Mensalista</th><th>R$/mês</th><th>Situação no corte</th></tr></thead><tbody>
       ${lista.map(j => `<tr data-j="${j.id}"><td style="text-align:left">${esc(j.nome)}${j.tipo !== "Fixo" ? ` <i class="note">${esc(j.tipo)}</i>` : ""}</td>
         <td><input class="in-val" inputmode="decimal" value="${num(valorInicial(j.id))}" placeholder="0"></td>
-        <td><input class="in-sal" inputmode="decimal" value="${num(A.saldos[j.id] ?? "")}" placeholder="0"></td></tr>`).join("")}
+        <td class="in-sit"><select class="in-tp" onchange="finTipoSaldo(this)">${[["0", "Em dia"], ["-1", "Deve"], ["1", "Tem crédito"]].map(([k, t]) => `<option value="${k}" ${k === String(Math.sign(A.saldos[j.id] || 0)) ? "selected" : ""}>${t}</option>`).join("")}</select>
+          <input class="in-sal" inputmode="decimal" value="${A.saldos[j.id] ? num(Math.abs(A.saldos[j.id])) : ""}" placeholder="R$" ${A.saldos[j.id] ? "" : "hidden"}></td></tr>`).join("")}
     </tbody></table></div>
-    <p class="note">Ex.: deve R$ 100 → <b>-100</b>; pagou R$ 30 adiantado → <b>30</b>; em dia → deixe vazio. Mensalidade vazia = não é mensalista.</p>
+    <p class="note">Quem está em atraso: escolha <b>Deve</b> e digite o valor. Quem pagou adiantado: <b>Tem crédito</b>. Mensalidade vazia = não é mensalista.</p>
     <button class="btn ok" onclick="finSalvarInicio()">Salvar situação inicial</button><div id="in-msg"></div></div></details>
 
   <details class="card cfg-grupo"><summary><h3>👥 Mudar mensalidade</h3><p class="note">Valor diferente, suspender ou encerrar a cobrança a partir de um mês.</p></summary><div class="fn-det">
@@ -258,11 +265,22 @@ async function finSalvarPix() {
   try { await API("PUT", "/api/admin/fin/pix", { chave: $("#px-k").value, nome: $("#px-n").value }); $("#px-msg").innerHTML = ` <span class="note">Salvo.</span>`; }
   catch (e) { alert(e.message); }
 }
+function finTipoSaldo(sel) {
+  const i = sel.parentNode.querySelector(".in-sal"); i.hidden = sel.value === "0";
+  if (i.hidden) i.value = ""; else i.focus();
+}
 async function finSalvarInicio() {
-  const mensalistas = [...document.querySelectorAll(".fn-tab tbody tr")].map(tr => ({
-    jogador_id: +tr.dataset.j, valor: valorDigitado(tr.querySelector(".in-val").value) || 0, saldo: valorDigitado(tr.querySelector(".in-sal").value) || 0 }));
   try {
-    const r = await API("PUT", "/api/admin/fin/inicio", { data_corte: $("#in-corte").value, caixa_inicial: valorDigitado($("#in-caixa").value) || 0, mensalistas });
+    const caixa = valorDigitado($("#in-caixa").value);
+    if (isNaN(caixa)) throw new Error("O saldo do caixa não é um número válido.");
+    const mensalistas = [...document.querySelectorAll(".fn-tab tbody tr")].map(tr => {
+      const nome = tr.cells[0].textContent.trim(), tp = +tr.querySelector(".in-tp").value;
+      const valor = valorDigitado(tr.querySelector(".in-val").value), saldo = Math.abs(valorDigitado(tr.querySelector(".in-sal").value));
+      if (isNaN(valor) || valor < 0) throw new Error(`A mensalidade de ${nome} não é um valor válido.`);
+      if (tp && !(saldo > 0)) throw new Error(`Digite quanto ${nome} ${tp < 0 ? "deve" : "tem de crédito"}.`);
+      return { jogador_id: +tr.dataset.j, valor, saldo: tp * saldo || 0 };
+    });
+    const r = await API("PUT", "/api/admin/fin/inicio", { data_corte: $("#in-corte").value, caixa_inicial: caixa, mensalistas });
     FN.adm = await API("GET", "/api/admin/fin"); finAjustes($("#fin-corpo"));
     $(".cfg-grupo").open = true;
     $("#in-msg").innerHTML = `<div class="msg ok">Situação inicial salva. O app cobra a partir de ${mesTxt(r.primeiroMes, true)}.</div>`;

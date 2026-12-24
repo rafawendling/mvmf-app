@@ -261,3 +261,17 @@ test("potes: o pote 1 reúne as maiores notas da linha", () => {
   const minP1 = Math.min(...r.potes[0].map(id => nota[id])), maxP2 = Math.max(...r.potes[1].map(id => nota[id]));
   assert.ok(minP1 >= maxP2);
 });
+
+test("sorteio: regras valem também entre goleiro e jogador de linha", () => {
+  const pos = ["Defesa", "Ala", "Meio defensivo", "Meio ofensivo", "Atacante"];
+  const js = Array.from({ length: 16 }, (_, i) => ({ id: i + 1, nome: "J" + (i + 1), tipo: "Fixo", pos1: i < 2 ? "Goleiro" : pos[i % 5], pos2: null, nota: 1 + ((i * 37) % 40) / 10, jogouUltimo: true }));
+  const M = globalThis.MotorSorteio;
+  for (let i = 0; i < 25; i++) {
+    const r = M.sortear({ jogadores: js, goleiros: [1, 2], potes: 4, tentativas: 400,
+      regras: [{ a: 1, b: 6, ids: [1, 6], regra: "nunca_juntos" }, { a: 2, b: 7, ids: [2, 7], regra: "sempre_juntos" }] });
+    const time = id => [r.azul, r.verde].findIndex(t => t.goleiro.id === id || t.linha.some(j => j.id === id));
+    assert.notEqual(time(1), time(6)); assert.equal(time(2), time(7));
+  }
+  const imp = M.sortear({ jogadores: js, goleiros: [1, 2], potes: 4, tentativas: 100, regras: [{ a: 1, b: 2, ids: [1, 2], regra: "sempre_juntos" }] });
+  assert.ok(imp.avisos.some(a => /J1 e J2/.test(a)), "goleiros titulares nunca ficam juntos: precisa avisar");
+});

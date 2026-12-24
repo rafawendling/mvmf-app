@@ -31,6 +31,9 @@ Quando uma regra mudar, corrija aqui na mesma alteração do código.
 - Titulares/banco: primeiro quem jogou o jogo anterior (convidados por último); no empate, quem cobre uma posição que
   nenhum titular cobre — nem como posição secundária — começa jogando (`definirTitulares`).
 - Pé preferencial (`jogadores.pe`: Destro, Canhoto, Ambidestro): aparece no card e desempata o sorteio dividindo os canhotos (`peso_pe`).
+- Regras do sorteio (juntos/separados, time fixo, grupo) valem também para goleiros: `custoRegras` conta a melhor forma de colocar os dois
+  no gol (`opcoesGol`) e o aviso aparece se não der para cumprir.
+- Opções "Espalhar convidados" e "Equilibrar atributos" em Regras do sorteio usam a mesma importância (0 a 2,5) de Configurações.
 
 ## Nota geral
 
@@ -67,6 +70,9 @@ Perfis de acesso (tabela `perfis`, `acessos.perfil_id`): permissões em `PERMISS
 `visitante` vale sem login (só `estatisticas`/`cards`). Rotas /api/admin checam a permissão em `PERM_ADMIN`/`PERM_ADMIN_LEITURA`.
 No front, `temPerm()` decide os botões da tela inicial (`renderInicio`) e as abas da administração (`ABAS_ADMIN`):
 botão sem permissão ou de recurso desligado não aparece. Cada um envia a própria foto em Minha conta (`/api/minha/foto`).
+Quem não é administrador não mexe no acesso nem no cadastro de um administrador, não muda o próprio perfil e só dá permissões que tem.
+Inativar um jogador apaga as sessões e os aparelhos dele e barra a entrada. Resetar o PIN volta o acesso para `pendente` (aprovar só depois
+de criar o novo PIN); a exceção é o celular em `ADMIN_CELULARES`, que entra direto.
 
 ## Presença pelo app
 
@@ -81,6 +87,7 @@ com um toque, lembrete manual (`/api/admin/listas/:data/lembrar`, notifica quem 
 notificação para mandar no WhatsApp), vagas e prazos, WhatsApp e Sortear. Tela inicial em seções (Organização, Agora, Estatísticas, Meu,
 Administração); as 5 estatísticas viram um botão só com abas (`ABAS_STATS`, `#abas-stats`). Cada botão de
 administração abre só as abas do seu assunto (`GRUPOS_ADMIN` em app.js), com o nome dele no título.
+`abrirAgora` também reabre a lista fechada: volta ao prazo padrão ou, se ele já passou, fica aberta até o jogo.
 
 ## Notificações
 
@@ -89,6 +96,8 @@ pelo próprio Worker na tabela `chaves` (nunca no repositório). `notificar()` p
 tipo (`TIPOS_NOTIF`, preferências em `notif_prefs`); `notif_enviadas` evita aviso repetido. Envio em poucos por vez
 (`processarFila`) via `ctx.waitUntil` e pelo cron de 1 minuto (`scheduled` → `tarefasAgendadas`: lista aberta, lembretes, craque).
 Aparelho que responde 404/410 é apagado. No iPhone só funciona com o app instalado na tela de início. Service worker: `public/sw.js`.
+`notificarCada` manda uma mensagem diferente por pessoa com número fixo de consultas. Convite para ativar na tela inicial: `faixaNotificacoes`
+("Agora não" esconde por 15 dias). Toque na notificação com o app aberto: `popstate` → `abrirDeFora` (busca os dados e abre a tela).
 
 ## Financeiro
 
@@ -99,6 +108,9 @@ O total pago quita primeiro a dívida mais antiga; sobra vira crédito; mês só
 `fin_lancamentos` (mensalidade, convidado com valor livre, receita, despesa paga ou em aberto; cancelar = `cancelado_em`).
 Categorias abertas em `fin_categorias`. Chaves `fin_*` ficam fora da tela de Configurações (Pix e início têm tela própria).
 Permissões: `fin_propria` (própria situação + Pix), `fin_caixa` (caixa), `fin_todos` (mensalistas/atrasados), `fin_lancar`.
+Valores digitados: `valorDigitado` (app) e `valorOk` (servidor) aceitam "70,50", "70.50", "1.200" e "1.200,00". Situação inicial: Em dia / Deve /
+Tem crédito + valor (o teclado do iPhone não tem o sinal de menos). Lançamento com data até o corte é recusado (já está no saldo inicial);
+mudar o corte leva junto as mensalidades do primeiro mês. Compra do churrasco não aparece em "Meus pagamentos".
 
 ## Destaques da rodada
 
@@ -139,6 +151,10 @@ Substituição (`placar_substituicao`, desligada por padrão): `participacoes.em
 `substituicoes`; só quem está em campo recebe lance; "Desfazer último" desfaz a substituição se ela for a mais recente.
 Desligada: todos os relacionados recebem lance. Lançar jogo pela tela antiga preserva assistências, defesas, capitão e em campo.
 Lançar jogo: o número da camisa nunca é sugerido (campo opcional, em branco); a escalação em andamento abre com o número em branco. O número não aparece em Times do dia.
+Proteção do resultado: `versaoJogo` é a impressão digital do jogo; Lançar jogo manda a versão que abriu e o servidor recusa (409) se mudou.
+O rascunho guardado no aparelho é trocado pela versão atual quando ela mudou. Sorteio (`sorteio: true`) não publica sobre jogo finalizado e, com o jogo
+em andamento, mantém gols, contras e advertências; quem já tem lance não pode sair dos times. Ao corrigir o jogo, `acertarLances` tira os lances que
+sobraram; gol a mais aparece em Jogos como "sem minuto". Registro guarda quem lançou, alterou ou excluiu.
 
 ## Capitão
 
@@ -165,6 +181,8 @@ Gastos em `churrasco_gastos` (`geral` para todos, `bebida` só para quem bebe; `
 (ou valor fixo por pessoa). Fechar a conta: rateio direto (acerto: quem comprou recebe o que pagou menos a própria parte) ou
 caixa do time (gastos viram despesas e pagamentos confirmados viram receitas na categoria Churrasco; reabrir cancela).
 Faixa "Vai no churrasco?" na tela inicial; sugestão de compra (`churrascometro`) e texto para o WhatsApp.
+O rateio fecha em centavos com o total (sobras de 1 centavo vão para as maiores frações). Fechar pelo caixa grava tudo de uma vez
+(`lancarChurrascoNoCaixa`), por causa do limite de 50 consultas.
 
 ## Fotos dos jogadores
 
@@ -181,6 +199,9 @@ reduzida para 1600 px no celular) e, por opção, no topo do Resumo da rodada (`
 Faixa do cabeçalho é botão: "último jogo" abre Jogos com aquele jogo expandido (`abrirJogo(id)` em estatisticas.js; cada `details.game` tem
 `data-jogo`); "próximo jogo · times publicados" abre Times do dia. Botão "Jogos" na seção AGORA (quem tem a permissão `estatisticas`) abre a
 lista fechada.
+## Navegação e atualização
+Histórico com a tela inicial embaixo e uma tela por cima (`registrarAba`): o "voltar" do celular fecha a tela. Ao voltar para o app depois de 30 s,
+`atualizarAoVoltar` busca as novidades sem mexer no que está sendo preenchido. Aviso "Conferir nos lançamentos": só para quem lança jogos, nas Estatísticas.
 
 ## Verso do card
 

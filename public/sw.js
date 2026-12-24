@@ -13,7 +13,10 @@ self.addEventListener("notificationclick", e => {
   const alvo = new URL(e.notification.data?.url || "/", self.location.origin).href;
   e.waitUntil((async () => {
     const abas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const c of abas) if (c.url.startsWith(self.location.origin)) { await c.focus(); return c.navigate(alvo); }
+    for (const c of abas) if (c.url.startsWith(self.location.origin)) {
+      await c.focus();
+      try { return await c.navigate(alvo); } catch (_) { return c.postMessage({ abrir: alvo }); }
+    }
     return self.clients.openWindow(alvo);
   })());
 });

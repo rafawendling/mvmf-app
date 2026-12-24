@@ -409,14 +409,17 @@ async function adminAcaoAcesso(env, adm, id, acao) {
   const sql = {
     aprovar: "UPDATE acessos SET status = 'aprovado', aprovado_em = ?2 WHERE jogador_id = ?1",
     bloquear: "UPDATE acessos SET status = 'bloqueado' WHERE jogador_id = ?1",
-    desbloquear: "UPDATE acessos SET status = 'aprovado', tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
-    resetar: "UPDATE acessos SET pin_hash = NULL, pin_sal = NULL, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
+    desbloquear: "UPDATE acessos SET status = CASE WHEN pin_hash IS NULL THEN 'pendente' ELSE 'aprovado' END, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
+    resetar: "UPDATE acessos SET status = CASE WHEN status = 'bloqueado' THEN status ELSE 'pendente' END, pin_hash = NULL, pin_sal = NULL, tentativas = 0, travado_ate = NULL WHERE jogador_id = ?1",
     "tornar-admin": "UPDATE acessos SET papel = 'admin', perfil_id = (SELECT id FROM perfis WHERE sistema = 'admin') WHERE jogador_id = ?1",
     "tornar-jogador": "UPDATE acessos SET papel = 'jogador', perfil_id = (SELECT id FROM perfis WHERE sistema = 'jogador') WHERE jogador_id = ?1",
   }[acao];
   if (!sql) falha(404, "Ação desconhecida.");
   if (!adm.admin && acao === "tornar-admin") falha(403, "Só um administrador pode dar o perfil de administrador.");
   await protegerAdmin(env, adm, id);
+  // sem PIN criado ainda, aprovar deixaria qualquer um com o número entrar
+  if (acao === "aprovar" && await env.DB.prepare("SELECT 1 AS x FROM acessos WHERE jogador_id = ? AND pin_hash IS NULL").bind(id).first())
+    falha(409, "Essa pessoa ainda não criou o PIN. Aprove depois que ela criar.");
   if (id === adm.id && ["bloquear", "tornar-jogador"].includes(acao)) falha(400, "Você não pode fazer isso com o seu próprio acesso.");
   const stmts = [acao === "aprovar" ? env.DB.prepare(sql).bind(id, agora()) : env.DB.prepare(sql).bind(id)];
   if (["bloquear", "resetar"].includes(acao)) stmts.push(env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id));
@@ -560,14 +563,22 @@ async function adminLembrarLista(env, adm, data) {
 }
 async function adminSalvarLista(env, data, b) {
   dataValida(data);
-  const iso = v => v ? new Date(v).toISOString() : null;
+  const iso = v => { if (!v) return null; const d = new Date(v); if (isNaN(d)) falha(400, "Data ou hora inválida."); return d.toISOString(); };
   if (b.fecharAgora) {
     await env.DB.prepare("INSERT INTO listas_presenca (data, fecha_em) VALUES (?1, ?2) ON CONFLICT(data) DO UPDATE SET fecha_em = ?2").bind(data, agora()).run();
   } else if (b.abrirAgora) {
-    await env.DB.prepare("INSERT INTO listas_presenca (data, abre_em) VALUES (?1, ?2) ON CONFLICT(data) DO UPDATE SET abre_em = ?2").bind(data, agora()).run();
+    // abre ou reabre: se o prazo já passou, volta ao padrão da semana ou, se ele também passou, fica aberta até o jogo
+    const cfg = await lerConfigTexto(env), t = agora();
+    const linha = await env.DB.prepare("SELECT * FROM listas_presenca WHERE data = ?").bind(data).first();
+    const R = regrasDaLista(cfg, data, linha), padrao = regrasDaLista(cfg, data, null);
+    if (t >= R.inicio) falha(400, "Este jogo já começou.");
+    const abre = R.abre_em && R.abre_em <= t ? R.abre_em : t;
+    const fecha = R.fecha_em > t ? linha?.fecha_em ?? null : padrao.fecha_em > t ? null : R.inicio;
+    await env.DB.prepare("INSERT INTO listas_presenca (data, abre_em, fecha_em) VALUES (?1, ?2, ?3) ON CONFLICT(data) DO UPDATE SET abre_em = ?2, fecha_em = ?3").bind(data, abre, fecha).run();
   } else {
     const vl = b.vagas_linha === "" || b.vagas_linha == null ? null : Math.max(0, Math.min(40, +b.vagas_linha | 0));
     const vg = b.vagas_gol === "" || b.vagas_gol == null ? null : Math.max(0, Math.min(4, +b.vagas_gol | 0));
+    if (b.abre_em && b.fecha_em && iso(b.fecha_em) <= iso(b.abre_em)) falha(400, "A lista precisa fechar depois de abrir.");
     await env.DB.prepare(
       `INSERT INTO listas_presenca (data, vagas_linha, vagas_gol, abre_em, prioridade_ate, fecha_em, obs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
        ON CONFLICT(data) DO UPDATE SET vagas_linha = ?2, vagas_gol = ?3, abre_em = ?4, prioridade_ate = ?5, fecha_em = ?6, obs = ?7`
@@ -606,6 +617,23 @@ async function notificar(env, ids, tipo, msg, chave) {
     .bind(JSON.stringify({ ...msg, tipo }), agora(), JSON.stringify(insc)).run();
   env.__ctx?.waitUntil?.(processarFila(env, 8).catch(e => console.error("push", e)));
   return insc.length;
+}
+/** Uma mensagem diferente para cada pessoa ({id, msg, chave}), com o mesmo número de consultas para 1 ou 40 pessoas. */
+async function notificarCada(env, tipo, itens) {
+  const ligado = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_notificacoes'").first();
+  if (Number(ligado?.valor ?? 0) !== 1 || !itens.length) return 0;
+  const novas = await env.DB.prepare("INSERT OR IGNORE INTO notif_enviadas (chave, quando) SELECT value, ?1 FROM json_each(?2) WHERE 1 RETURNING chave")
+    .bind(agora(), JSON.stringify(itens.map(x => x.chave))).all();
+  const ok = new Set(novas.results.map(x => x.chave)), envia = new Map(itens.filter(x => ok.has(x.chave)).map(x => [x.id, x.msg]));
+  const alvos = await env.DB.prepare(
+    `SELECT i.id, i.jogador_id, p.prefs FROM push_inscricoes i JOIN acessos a ON a.jogador_id = i.jogador_id AND a.status = 'aprovado'
+       JOIN jogadores j ON j.id = i.jogador_id AND j.ativo = 1 LEFT JOIN notif_prefs p ON p.jogador_id = i.jogador_id
+      WHERE i.jogador_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...envia.keys()])).all();
+  const fila = alvos.results.filter(x => prefAtiva(x.prefs, tipo)).map(x => ({ i: x.id, m: JSON.stringify({ ...envia.get(x.jogador_id), tipo }) }));
+  if (!fila.length) return 0;
+  await env.DB.prepare("INSERT INTO notif_fila (inscricao_id, mensagem, criado_em) SELECT value->>'i', value->>'m', ?1 FROM json_each(?2)").bind(agora(), JSON.stringify(fila)).run();
+  env.__ctx?.waitUntil?.(processarFila(env, 8).catch(e => console.error("push", e)));
+  return fila.length;
 }
 /** Envia o que está na fila (poucos por vez, por causa do limite de CPU do plano gratuito). */
 async function processarFila(env, max = 10) {
@@ -1068,7 +1096,7 @@ async function finPainel(env, u) {
   if (pode(u, "fin_propria")) {
     const tem = F.regras.some(x => x.jogador_id === u.id) || u.id in F.saldos;
     r.eu = { mensalista: tem, situacao: tem && F.corte ? finSituacao(F, u.id) : null,
-      pagamentos: F.lanc.filter(l => l.jogador_id === u.id).slice(0, 24).map(l => ({ data: l.data, valor: l.valor, forma: l.forma, tipo: l.tipo })) };
+      pagamentos: F.lanc.filter(l => l.jogador_id === u.id && l.tipo !== "despesa").slice(0, 24).map(l => ({ data: l.data, valor: l.valor, forma: l.forma, tipo: l.tipo })) };
   }
   if (pode(u, "fin_caixa", "fin_todos", "fin_lancar")) {
     const ms = F.corte ? finMensalistas(F) : [];
@@ -1080,7 +1108,14 @@ async function finPainel(env, u) {
 }
 const dataOk = d => dataReal(d);
 const mesOk = d => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(d || ""));
-const valorOk = v => { const n = cent(Number(String(v ?? "").replace(",", "."))); return isFinite(n) ? n : NaN; };
+/* "70,50", "70.50", "1.200", "1.200,00" e "R$ 70" (mesma regra de valorDigitado no app) */
+export function valorOk(v) {
+  if (typeof v === "number") return isFinite(v) ? cent(v) : NaN;
+  let t = String(v ?? "").replace(/R\$|\s/g, "").replace(/[−–]/g, "-");
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? cent(Number(t)) : NaN;
+}
 async function adminFin(env, adm, m, id, acao, url, req) {
   if (m === "GET" && !id) {
     const F = await finCarregar(env);
@@ -1121,6 +1156,8 @@ async function adminFin(env, adm, m, id, acao, url, req) {
       if (!c) falha(400, "Escolha a categoria.");
       cat = c.id;
     }
+    const corte = (await env.DB.prepare("SELECT valor FROM config WHERE chave = 'fin_data_corte'").first())?.valor;
+    if (corte && b.data <= corte) falha(400, `Essa data já está no saldo inicial (corte em ${dataCurta(corte)}). Use uma data depois do corte.`);
     const pago = tipo === "despesa" ? (b.pago === false || b.pago === 0 ? 0 : 1) : 1;
     if (!pago && b.vencimento && !dataOk(b.vencimento)) falha(400, "Vencimento inválido.");
     await env.DB.prepare(`INSERT INTO fin_lancamentos (tipo, data, valor, jogador_id, categoria_id, forma, descricao, pago, vencimento, por_id, criado_em)
@@ -1179,7 +1216,10 @@ async function adminFin(env, adm, m, id, acao, url, req) {
     const primeiro = primeiroMesCobrado(b.data_corte);
     const lista = (b.mensalistas || []).map(x => ({ j: +x.jogador_id, v: valorOk(x.valor || 0), s: valorOk(x.saldo || 0) }))
       .filter(x => x.j && !isNaN(x.v) && !isNaN(x.s) && x.v >= 0);
+    // mudou a data de corte: as mensalidades da situação inicial acompanham o novo primeiro mês
+    const antigo = primeiroMesCobrado((await env.DB.prepare("SELECT valor FROM config WHERE chave = 'fin_data_corte'").first())?.valor);
     await env.DB.batch([
+      ...(antigo && antigo !== primeiro ? [env.DB.prepare("DELETE FROM fin_mensalidades WHERE desde = ? AND jogador_id IN (SELECT value->>'j' FROM json_each(?))").bind(antigo, JSON.stringify(lista))] : []),
       env.DB.prepare(`UPDATE config SET valor = CASE chave WHEN 'fin_data_corte' THEN ?1 ELSE ?2 END WHERE chave IN ('fin_data_corte', 'fin_caixa_inicial')`).bind(b.data_corte, String(caixa)),
       env.DB.prepare(`INSERT INTO fin_saldos_iniciais (jogador_id, valor) SELECT value->>'j', value->>'s' FROM json_each(?1)
         WHERE value->>'s' <> 0 OR value->>'v' > 0 ON CONFLICT(jogador_id) DO UPDATE SET valor = excluded.valor`).bind(JSON.stringify(lista)),
@@ -1438,6 +1478,11 @@ async function adminSalvarConfig(env, b) {
   const hora = v => /^([01]?\d|2[0-3])(:[0-5]\d)?$/.test(String(v).trim());
   // "9" → "09:00", "9:30" → "09:30"
   const horaHHMM = v => { const [h, m = "00"] = String(v).trim().split(":"); return `${String(+h).padStart(2, "0")}:${m.padStart(2, "0")}`; };
+  for (const [k, v] of Object.entries(b || {})) {
+    if (k.endsWith("_hora") && v !== "" && v != null && !hora(v)) falha(400, "Horário inválido. Use o formato 09:00.");
+    if (k === "jogo_dia" && !(Number.isInteger(Number(v)) && +v >= 0 && +v <= 6)) falha(400, "Dia do jogo inválido.");
+    if (k !== "fuso_horas" && Number(v) < 0) falha(400, "Os valores não podem ser negativos.");
+  }
   const itens = Object.entries(b || {}).filter(([k, v]) => !k.startsWith("fin_") && !k.startsWith("jogo_l") && v !== "" && v != null && (!isNaN(Number(v)) || k.endsWith("_hora") && hora(v)))
     .map(([k, v]) => ({ k, v: k.endsWith("_hora") ? horaHHMM(v) : String(Number(v)) }));
   if (!itens.length) falha(400, "Nada para salvar.");
@@ -1881,7 +1926,15 @@ export function calcularChurrasco(ch, pessoas, gastos, nomes = {}) {
     if (!grupos.has(chave)) grupos.set(chave, { chave, jogador_id: resp, nome: resp ? nomes[resp] || "?" : p.nome, ids: [], valor: 0, pagos: [] });
     const g = grupos.get(chave); g.ids.push(p.id); g.valor += parte(p); g.pagos.push(p.pago);
   }
-  const lista = [...grupos.values()].map(g => ({ ...g, valor: centavos(g.valor),
+  // rateio em centavos: a soma das partes fecha com o total (as sobras de 1 centavo vão para as maiores frações)
+  const gr = [...grupos.values()];
+  if (!fixo && gr.length) {
+    const exato = gr.map(g => g.valor * 100), base = exato.map(x => Math.floor(x + 1e-6));
+    let sobra = Math.round((geral + bebida) * 100) - base.reduce((a, x) => a + x, 0);
+    exato.map((x, i) => [x - base[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (sobra > 0) { base[i]++; sobra--; } });
+    gr.forEach((g, i) => { g.valor = base[i] / 100; });
+  }
+  const lista = gr.map(g => ({ ...g, valor: centavos(g.valor),
     pago: g.pagos.every(x => x === 2) ? 2 : g.pagos.some(x => x >= 1) ? 1 : 0, pagos: undefined }));
   // acerto do rateio: quem comprou recebe o que pagou menos a própria parte
   const pagou = {};
@@ -1988,6 +2041,7 @@ async function rotaChurrasco(req, env, m, seg) {
       if (!jid && !nome) falha(400, "Escolha o jogador ou escreva o nome do convidado.");
       if (jid) await env.DB.prepare(`INSERT INTO churrasco_pessoas (churrasco_id, jogador_id, vai, bebe, criado_em) VALUES (?1, ?2, 1, ?3, ?4)
           ON CONFLICT (churrasco_id, jogador_id) WHERE jogador_id IS NOT NULL DO UPDATE SET vai = 1, bebe = ?3`).bind(ch.id, jid, b.bebe ? 1 : 0, agora()).run();
+      else if (+b.trazido_por && !await env.DB.prepare("SELECT 1 AS x FROM jogadores WHERE id = ?").bind(+b.trazido_por).first()) falha(400, "Escolha quem traz o convidado.");
       else await env.DB.prepare("INSERT INTO churrasco_pessoas (churrasco_id, nome, trazido_por, vai, bebe, criado_em) VALUES (?, ?, ?, 1, ?, ?)")
         .bind(ch.id, nome, +b.trazido_por || null, b.bebe ? 1 : 0, agora()).run();
     }
@@ -2021,21 +2075,11 @@ async function rotaChurrasco(req, env, m, seg) {
     const b = await corpo(req), destino = b.destino === "caixa" ? "caixa" : "rateio";
     await env.DB.prepare("UPDATE churrascos SET status = 'fechado', destino = ?, fechado_em = ? WHERE id = ?").bind(destino, agora(), ch.id).run();
     const ch2 = await churrascoAtual(env, ch.id);
-    if (destino === "caixa") {
-      const cat = await env.DB.prepare("SELECT id FROM fin_categorias WHERE nome = 'Churrasco' AND tipo = 'despesa'").first();
-      const gs = (await env.DB.prepare("SELECT * FROM churrasco_gastos WHERE churrasco_id = ?").bind(ch.id).all()).results;
-      for (const g of gs) {
-        const r = await env.DB.prepare(`INSERT INTO fin_lancamentos (tipo, data, valor, jogador_id, categoria_id, descricao, pago, por_id, criado_em)
-          VALUES ('despesa', ?, ?, ?, ?, ?, 1, ?, ?)`).bind(ch.data, g.valor, g.pago_por, cat?.id || null, `Churrasco ${dataCurta(ch.data)} · ${g.descricao}`, u.id, agora()).run();
-        await env.DB.prepare("UPDATE churrasco_gastos SET fin_id = ? WHERE id = ?").bind(r.meta.last_row_id, g.id).run();
-      }
-      const ps = (await env.DB.prepare("SELECT * FROM churrasco_pessoas WHERE churrasco_id = ? AND vai = 1 AND pago = 2").bind(ch.id).all()).results;
-      for (const k of new Set(ps.map(p => { const r = p.trazido_por || p.jogador_id; return r ? "j" + r : "p" + p.id; }))) await receitaGrupoCaixa(env, u, ch2, k);
-    }
+    if (destino === "caixa") await lancarChurrascoNoCaixa(env, u, ch2);
     // cada um recebe a própria parte
     const v = JSON.parse(await (await verChurrasco(env, u, ch.id)).text());
-    for (const g of v.calc.grupos) if (g.jogador_id && g.valor > 0) await notificar(env, [g.jogador_id], "churrasco",
-      { titulo: `🍖 Conta do churrasco ${dataCurta(ch.data)}`, corpo: `Sua parte: R$ ${g.valor.toFixed(2).replace(".", ",")}. Toque para ver o Pix.`, url: "/#churrasco" }, `churrasco-conta:${ch.id}:${g.jogador_id}`);
+    await notificarCada(env, "churrasco", v.calc.grupos.filter(g => g.jogador_id && g.valor > 0).map(g => ({ id: g.jogador_id, chave: `churrasco-conta:${ch.id}:${g.jogador_id}`,
+      msg: { titulo: `🍖 Conta do churrasco ${dataCurta(ch.data)}`, corpo: `Sua parte: R$ ${g.valor.toFixed(2).replace(".", ",")}. Toque para ver o Pix.`, url: "/#churrasco" } })));
     await logar(env, u.id, "churrasco:fechou:" + ch.data + ":" + destino);
     return verChurrasco(env, u, ch.id);
   }
@@ -2045,6 +2089,26 @@ async function rotaChurrasco(req, env, m, seg) {
     return verChurrasco(env, u, ch.id);
   }
   falha(404, "Rota não encontrada.");
+}
+/* fechar pelo caixa: todos os gastos e pagamentos confirmados de uma vez (número fixo de consultas) */
+async function lancarChurrascoNoCaixa(env, u, ch) {
+  const [cats, gs, ult] = await env.DB.batch([
+    env.DB.prepare("SELECT id, tipo FROM fin_categorias WHERE nome = 'Churrasco'"),
+    env.DB.prepare("SELECT * FROM churrasco_gastos WHERE churrasco_id = ? ORDER BY id").bind(ch.id),
+    env.DB.prepare("SELECT MAX(COALESCE((SELECT MAX(id) FROM fin_lancamentos), 0), COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'fin_lancamentos'), 0)) AS n"),
+  ]);
+  const cat = t => cats.results.find(c => c.tipo === t)?.id ?? null, nome = `Churrasco ${dataCurta(ch.data)} · `;
+  const v = JSON.parse(await (await verChurrasco(env, u, ch.id)).text());
+  let id = ult.results[0].n;
+  const desp = gs.results.map(g => ({ id: ++id, ref: g.id, tipo: "despesa", valor: g.valor, jog: g.pago_por, cat: cat("despesa"), txt: nome + g.descricao }));
+  const rec = v.calc.grupos.filter(g => g.pago === 2 && g.valor > 0).map(g => ({ id: ++id, ref: g.ids[0], tipo: "receita", valor: g.valor, jog: g.jogador_id, cat: cat("receita"), txt: nome + g.nome }));
+  if (!desp.length && !rec.length) return;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO fin_lancamentos (id, tipo, data, valor, jogador_id, categoria_id, descricao, pago, por_id, criado_em)
+      SELECT value->>'id', value->>'tipo', ?1, value->>'valor', value->>'jog', value->>'cat', value->>'txt', 1, ?2, ?3 FROM json_each(?4)`).bind(ch.data, u.id, agora(), JSON.stringify([...desp, ...rec])),
+    env.DB.prepare("UPDATE churrasco_gastos SET fin_id = (SELECT value->>'id' FROM json_each(?1) WHERE value->>'ref' = churrasco_gastos.id) WHERE id IN (SELECT value->>'ref' FROM json_each(?1))").bind(JSON.stringify(desp)),
+    env.DB.prepare("UPDATE churrasco_pessoas SET fin_id = (SELECT value->>'id' FROM json_each(?1) WHERE value->>'ref' = churrasco_pessoas.id) WHERE id IN (SELECT value->>'ref' FROM json_each(?1))").bind(JSON.stringify(rec)),
+  ]);
 }
 /* caixa do time: o pagamento confirmado de um grupo vira receita (e sai se desmarcar) */
 async function receitaGrupoCaixa(env, u, ch, chave) {

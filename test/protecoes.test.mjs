@@ -1,7 +1,7 @@
 // Proteções: não perder resultado já marcado, acesso de inativos e de quem não é administrador
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker, { valorOk } from "../src/index.js";
 import { criarD1 } from "./d1-local.mjs";
 
 export async function montar() {
@@ -79,4 +79,74 @@ test("permissão de acessos não vira administrador nem mexe no administrador", 
   for (const a of ["bloquear", "resetar", "tornar-jogador"]) assert.equal((await chamar("POST", `/api/admin/acessos/${rafael}/${a}`, {}, ck)).status, 403);
   assert.equal((await chamar("PUT", "/api/admin/perfis/" + p, { nome: "Porteiro", permissoes: ["acessos", "config"] }, ck)).status, 403);
   assert.equal((await chamar("PUT", "/api/admin/perfis/" + p, { nome: "Portaria", permissoes: ["acessos"] }, ck)).status, 200);
+});
+
+test("PIN resetado: não dá para aprovar antes de criar o novo PIN", async () => {
+  const { chamar, adm, fixos, entrar } = await montar();
+  const j = fixos[0]; await entrar(j);
+  await chamar("POST", `/api/admin/acessos/${j.id}/resetar`, {}, adm);
+  assert.equal((await chamar("POST", `/api/admin/acessos/${j.id}/aprovar`, {}, adm)).status, 409);
+  const r = await chamar("POST", "/api/auth/criar-pin", { celular: j.cel, pin: "9999" });
+  assert.equal(r.corpo.etapa, "aguardando"); assert.equal(r.cookie, null);
+});
+
+test("lista: reabrir depois de fechada e prazos inválidos", async () => {
+  const { chamar, adm, sql } = await montar();
+  sql("UPDATE config SET valor = '1' WHERE chave = 'modulo_presenca'");
+  const ver = async () => (await chamar("GET", "/api/presenca", null, adm)).corpo.lista;
+  const L = await ver(), url = "/api/admin/listas/" + L.data;
+  if (L.situacao === "encerrada") return;
+  await chamar("PUT", url, { abrirAgora: true }, adm);
+  await chamar("PUT", url, { fecharAgora: true }, adm);
+  assert.equal((await ver()).situacao, "fechada");
+  await chamar("PUT", url, { abrirAgora: true }, adm);
+  assert.equal((await ver()).situacao, "aberta");
+  assert.equal((await chamar("PUT", url, { abre_em: "xx" }, adm)).status, 400);
+  assert.equal((await chamar("PUT", url, { abre_em: "2026-01-02T00:00", fecha_em: "2026-01-01T00:00" }, adm)).status, 400);
+  for (const b of [{ jogo_hora: "99" }, { jogo_hora: "930" }, { jogo_dia: "9" }, { min_presenca: "-3" }]) assert.equal((await chamar("PUT", "/api/admin/config", b, adm)).status, 400, JSON.stringify(b));
+});
+
+test("financeiro: valores com ponto ou vírgula e data de corte", async () => {
+  const { chamar, adm, rafael, sql } = await montar();
+  for (const [v, e] of [["70,50", 70.5], ["70.50", 70.5], ["1.200", 1200], ["1.200,00", 1200], ["R$ 70", 70], ["−100", -100], ["", NaN], ["abc", NaN], ["1e3", NaN], [70.5, 70.5]]) assert.equal(valorOk(v), e, String(v));
+  sql("UPDATE config SET valor = '1' WHERE chave = 'modulo_financeiro'");
+  const inicio = (d, valor) => chamar("PUT", "/api/admin/fin/inicio", { data_corte: d, caixa_inicial: 500, mensalistas: [{ jogador_id: rafael, valor, saldo: -100 }] }, adm);
+  await inicio("2026-10-31", 70);
+  assert.equal((await chamar("POST", "/api/admin/fin/lancamentos", { tipo: "mensalidade", jogador_id: rafael, valor: 70, data: "2026-10-31" }, adm)).status, 400);
+  assert.equal((await chamar("POST", "/api/admin/fin/lancamentos", { tipo: "mensalidade", jogador_id: rafael, valor: 70, data: "2026-11-05" }, adm)).status, 200);
+  await inicio("2026-11-30", 80);
+  assert.deepEqual(sql("SELECT desde, valor FROM fin_mensalidades").map(x => [x.desde, x.valor]), [["2026-12", 80]]);
+});
+
+test("churrasco: centavos fecham, poucas consultas ao fechar e pagamentos certos no caixa", async () => {
+  const T = await montar(), { chamar, adm, rafael, fixos, sql, DB } = T;
+  sql("UPDATE config SET valor = '1' WHERE chave IN ('modulo_churrasco', 'modulo_notificacoes', 'modulo_financeiro')");
+  const id = (await chamar("POST", "/api/churrasco/admin", { data: DIA }, adm)).corpo.churrasco.id, base = `/api/churrasco/admin/${id}`;
+  const vao = fixos.slice(0, 18);
+  for (const j of vao) {
+    await chamar("POST", base + "/pessoa", { jogador_id: j.id, bebe: true }, adm);
+    sql("INSERT INTO acessos (jogador_id, status) VALUES (?, 'aprovado')", j.id);
+    sql("INSERT INTO push_inscricoes (jogador_id, endpoint, p256dh, auth, criado_em) VALUES (?, ?, 'x', 'y', '2026')", j.id, "https://e/" + j.id);
+  }
+  await chamar("POST", base + "/gasto", { descricao: "Carne", valor: 400, pago_por: rafael }, adm);
+  await chamar("POST", base + "/gasto", { descricao: "Carvão", valor: 33.35, pago_por: rafael }, adm);
+  let r = await chamar("GET", "/api/churrasco", null, adm);
+  assert.equal(r.corpo.calc.arrecadar, 433.35);
+  assert.equal((await chamar("POST", base + "/pessoa", { nome: "Zé", trazido_por: 99999 }, adm)).status, 400);
+  for (const j of vao.slice(0, 5)) await chamar("PUT", base + "/pago", { chave: "j" + j.id, pago: true }, adm);
+  // conta as consultas do fechamento (limite gratuito: 50), sem o envio das notificações
+  let n = 0; const prep = DB.prepare; T.env.DB = { ...DB, prepare: q => { if (!/notif_fila f/.test(q)) n++; return prep(q); } };
+  r = await chamar("POST", base + "/fechar", { destino: "caixa" }, adm);
+  T.env.DB = DB;
+  assert.equal(r.status, 200); assert.ok(n < 40, n + " consultas");
+  const fin = sql("SELECT id, tipo, valor, jogador_id FROM fin_lancamentos WHERE cancelado_em IS NULL ORDER BY id");
+  assert.deepEqual(fin.filter(f => f.tipo === "despesa").map(f => f.valor), [400, 33.35]);
+  assert.deepEqual(fin.filter(f => f.tipo === "receita").map(f => f.jogador_id).sort(), vao.slice(0, 5).map(j => j.id).sort());
+  assert.deepEqual((await chamar("GET", "/api/fin", null, adm)).corpo.eu.pagamentos, []);   // a compra da carne não é pagamento
+  await chamar("PUT", base + "/pago", { chave: "j" + vao[0].id, pago: false }, adm);         // desmarcar cancela a receita certa
+  assert.equal(sql("SELECT COUNT(*) AS n FROM fin_lancamentos WHERE tipo = 'receita' AND cancelado_em IS NULL")[0].n, 4);
+  await chamar("POST", base + "/reabrir", {}, adm);
+  assert.equal(sql("SELECT COUNT(*) AS n FROM fin_lancamentos WHERE cancelado_em IS NULL")[0].n, 0);
+  await chamar("POST", base + "/fechar", { destino: "caixa" }, adm);
+  assert.equal(sql("SELECT COUNT(*) AS n FROM fin_lancamentos WHERE cancelado_em IS NULL")[0].n, 6);
 });

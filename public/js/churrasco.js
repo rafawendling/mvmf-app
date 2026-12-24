@@ -4,8 +4,7 @@ const CH = { d: null, conv: null };
 const churrascoLigado = () => Number(DADOS?.config?.modulo_churrasco ?? 0) === 1 && !!EU;
 const reais = v => "R$ " + (Math.round((v || 0) * 100) / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 async function carregarChurrasco() {
-  CH.d = null;
-  if (!churrascoLigado()) return;
+  if (!churrascoLigado()) { CH.d = null; return; }
   try { CH.d = await API("GET", "/api/churrasco"); } catch (e) { CH.d = null; }
 }
 /* faixa na tela inicial */

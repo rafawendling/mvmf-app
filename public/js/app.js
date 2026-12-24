@@ -35,7 +35,35 @@ function podeAba(t) {
   if (t === "admin") return !!EU && abasAdmin().length > 0;
   return true;
 }
-function abrirAba(t, sub) {
+/* histórico: início embaixo e uma tela por cima, para o "voltar" do celular fechar a tela em vez de sair do app */
+const NAV = { ignorar: false, aba: "inicio" };
+function registrarAba(t) {
+  const st = history.state || {};
+  if (t === "inicio") {
+    if (st.sub) { NAV.ignorar = true; history.back(); } else history.replaceState({}, "", "#inicio");
+  } else if (st.sub) history.replaceState({ sub: 1 }, "", "#" + t);
+  else { history.replaceState({}, "", "#inicio"); history.pushState({ sub: 1 }, "", "#" + t); }
+}
+navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.abrir) abrirDeFora(new URL(e.data.abrir).hash.slice(1) || "inicio"); });
+addEventListener("popstate", () => {
+  if (NAV.ignorar) {
+    NAV.ignorar = false; history.replaceState({}, "", "#inicio");
+    if (NAV.aba !== "inicio") history.pushState({ sub: 1 }, "", "#" + NAV.aba);
+    return;
+  }
+  // voltar do celular ou toque numa notificação com o app já aberto
+  const t = location.hash.slice(1) || "inicio", deFora = !history.state;
+  if (deFora) history.replaceState(t === "inicio" ? {} : { sub: 1 }, "", "#" + t);
+  document.querySelectorAll(".cd-modal, .fj-cheia").forEach(e => e.remove());
+  if (typeof dlg !== "undefined" && dlg.open) dlg.close();
+  if (deFora) abrirDeFora(t, true); else abrirAba(t, undefined, true);
+});
+/* notificação com o app aberto: os dados daqui podem ser antigos (ex.: times recém-publicados), então busca de novo */
+async function abrirDeFora(t, doHistorico) {
+  if (podeAba(t)) { abrirAba(t, undefined, doHistorico); atualizarAoVoltar(true); }
+  else { await atualizarAoVoltar(true); abrirAba(t, undefined, doHistorico); }
+}
+function abrirAba(t, sub, doHistorico) {
   if (!ABAS.includes(t)) t = "inicio";
   if (t !== "inicio" && t !== "entrar" && !podeAba(t)) t = EU ? "inicio" : (DADOS || t === "inicio" ? "inicio" : "entrar");
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
@@ -45,7 +73,8 @@ function abrirAba(t, sub) {
   document.body.classList.toggle("em-stats", stats);
   if (stats) $("#abas-stats").innerHTML = ABAS_STATS.map(([k, n]) => `<button class="${k === t ? "on" : ""}" onclick="abrirAba('${k}')">${n}</button>`).join("");
   if (t !== "inicio") $("#topo-pres").innerHTML = "";
-  history.replaceState(null, "", "#" + t);
+  NAV.aba = t;
+  if (doHistorico) history.replaceState(history.state, "", "#" + t); else registrarAba(t);
   scrollTo(0, 0);
   if (t === "inicio") renderInicio();
   if (t === "entrar") renderEntrar();
@@ -69,7 +98,26 @@ async function carregarEu() {
     ? `<div class="quem">Olá,<b>${esc(EU.nome)}</b><small>${esc(EU.perfil || "")}</small></div><button class="btn-claro" onclick="sair()">Sair</button>`
     : `<button class="btn-claro" onclick="abrirAba('entrar')">Entrar</button>`;
 }
+/* ao voltar para o app depois de um tempo, busca o que mudou sem mexer no que está sendo preenchido */
+let ultimaCarga = Date.now(), atualizacao = null;
+function atualizarAoVoltar(jaAgora) {
+  if (atualizacao) return atualizacao;
+  if (jaAgora !== true && (document.visibilityState !== "visible" || Date.now() - ultimaCarga < 30000)) return Promise.resolve();
+  return atualizacao = buscarNovidades().catch(() => { /* sem internet: fica com o que já tinha */ }).finally(() => { atualizacao = null; });
+}
+async function buscarNovidades() {
+  const r = await API("GET", "/api/eu");
+  if ((r.id || null) !== (EU?.id || null)) { await carregarEu(); await iniciarEstatisticas(); await carregarChurrasco(); return abrirAba("inicio"); }
+  EU = r.id ? r : null; PERMS = new Set(r.perms || []);
+  await Promise.all([carregarPresenca(), carregarFin(), carregarPrevisao(), iniciarEstatisticas(true)]);
+  await carregarChurrasco(); await atualizarSelo();
+  if (NAV.aba === "inicio") renderInicio();
+  if (NAV.aba === "presenca") renderPresencaApp();
+  ultimaCarga = Date.now();
+}
+document.addEventListener("visibilitychange", atualizarAoVoltar);
 async function sair() {
+  if (!confirm("Sair do app? Para entrar de novo você vai precisar do celular e do PIN.")) return;
   await API("POST", "/api/auth/sair").catch(() => {});
   await carregarEu();
   abrirAba("inicio");
@@ -125,8 +173,9 @@ function renderInicio() {
     if (temPerm("estatisticas")) h += secao("ESTATÍSTICAS", [bt("📊", "Estatísticas do grupo", "Classificação, destaques, jogos, ranking e goleiros", "abrirAba('classif')", "largo")]);
     h += secao("MEU", [...meu, ...(EU ? [pq("👤", "Minha conta", "abrirAba('conta')")] : [])], "grade-sm");
   }
-  $("#inicio").innerHTML = h + (EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
+  $("#inicio").innerHTML = `<div id="ini-notif"></div>` + h + (EU ? "" : `<div class="card ini-entrar"><p class="note">É do grupo? Entre com seu celular e PIN para votar, ver seu card e muito mais.</p>
     <button class="btn" onclick="abrirAba('entrar')">Entrar</button></div>`);
+  faixaNotificacoes();
 }
 
 /* ---------------------------------------------------------------- minha conta */
@@ -230,7 +279,7 @@ async function renderAdmin(aba) {
   if (aba) ADM.aba = aba;
   if (!abas.some(a => a[0] === ADM.aba)) ADM.aba = abas[0]?.[0];
   let pend = 0;
-  if (temPerm("acessos")) try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente").length; } catch (e) {}
+  if (temPerm("acessos")) try { pend = (await API("GET", "/api/admin/acessos")).acessos.filter(a => a.status === "pendente" && a.tem_pin).length; } catch (e) {}
   // fica no grupo atual se ele tiver a aba (ex.: Regras do sorteio aberta a partir de Configurações)
   if (!ADM.grupo || !ADM.grupo[1].includes(ADM.aba)) ADM.grupo = GRUPOS_ADMIN.find(g => g[1].includes(ADM.aba));
   const grupo = ADM.grupo || ["Administração", abas.map(a => a[0])];
@@ -260,17 +309,22 @@ async function admAcessos(c) {
   const selPerfil = a => !a.status || a.status === "bloqueado" ? "" : `<select class="perfil-sel" onchange="admPerfilAcesso(${a.id}, this)" ${a.id === EU.id ? "disabled" : ""}>
     ${escolhiveis.map(p => `<option value="${p.id}" ${p.id === a.perfil_id ? "selected" : ""}>${p.icone || ""} ${esc(p.nome)}</option>`).join("")}</select>`;
   const st = a => !a.status ? `<span class="pill">sem acesso</span>`
-    : `<span class="pill ${a.status}">${a.status}</span>${a.status !== "bloqueado" && !a.tem_pin ? ' <span class="pill">PIN resetado</span>' : ""}`;
+    : `<span class="pill ${a.status}">${a.status === "pendente" && !a.tem_pin ? "falta criar o PIN" : a.status}</span>`;
   const bt = (id, acao, txt, cls = "sec") => `<button class="btn ${cls} peq" onclick="admAcesso(${id},'${acao}','${txt}')">${txt}</button>`;
   const acoes = a => !a.status ? "" : [
-    a.status === "pendente" && bt(a.id, "aprovar", "Aprovar", "ok"),
+    a.status === "pendente" && a.tem_pin && bt(a.id, "aprovar", "Aprovar", "ok"),
     a.status === "aprovado" && a.tem_pin && bt(a.id, "resetar", "Resetar PIN"),
     a.status === "bloqueado" ? bt(a.id, "desbloquear", "Desbloquear") : bt(a.id, "bloquear", "Bloquear", "perigo"),
   ].filter(Boolean).join(" ");
   const semCel = acessos.filter(a => !a.celular).length;
+  const convidar = acessos.filter(a => a.tipo === "Fixo" && a.celular && !a.status).map(a => a.nome), semNumero = acessos.filter(a => a.tipo === "Fixo" && !a.celular).map(a => a.nome);
+  ADM.convite = `⚽ *App do MVMF*\nAinda falta entrar: ${convidar.join(", ")}\n\n1. Abra ${location.origin}\n2. Toque em Entrar e digite o seu celular com DDD\n3. Crie um PIN de 4 números\n4. Depois da aprovação, ative os avisos em Minha conta`;
   c.innerHTML = `<div class="card">
     <p class="note">Jogadores entram com o celular cadastrado e um PIN de 4 números. Novos acessos ficam <b>pendentes</b> até você aprovar.
-      ${semCel ? `<br>${semCel} jogadores ainda não têm celular cadastrado (aba Jogadores).` : ""}</p>
+      ${semCel ? `<br>${semCel} jogadores ainda não têm celular cadastrado (aba Jogadores).` : ""}
+      <br>Ao resetar um PIN, a pessoa cria outro e volta a ficar <b>pendente</b> até você aprovar.</p>
+    ${convidar.length || semNumero.length ? `<div class="msg info">${convidar.length ? `<b>Fixos que ainda não entraram:</b> ${esc(convidar.join(", "))}.<br>` : ""}${semNumero.length ? `<b>Sem celular cadastrado:</b> ${esc(semNumero.join(", "))}.<br>` : ""}
+      ${convidar.length ? `<button class="btn sec peq" style="margin-top:6px" onclick="copiarTexto(ADM.convite)">📋 Copiar convite para o WhatsApp</button>` : ""}</div>` : ""}
     <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Celular</th><th>Status</th><th>Perfil</th><th>Último acesso</th><th></th></tr></thead><tbody>
     ${acessos.map(a => `<tr><td><b class="${a.tipo === "Convidado" ? "conv" : ""}">${esc(a.nome)}</b></td><td>${formatarCel(a.celular) || '<span class="note">—</span>'}</td>
       <td>${st(a)}</td><td>${selPerfil(a)}</td><td>${dataHora(a.ultimo_acesso)}</td><td class="acoes">${acoes(a)}</td></tr>`).join("")}
@@ -381,7 +435,7 @@ async function admNotas(c) {
   const comNota = ativos.filter(j => j.nota_ajuste != null);
   c.innerHTML = `<div class="card">
     <p class="note"><b>Nota inicial</b> (1 a 5): ponto de partida de cada jogador. Só você vê. Ela é usada enquanto o jogador não tem
-      atributos avaliados nem votos das rodadas; depois disso a <b>nota geral</b> (0 a 99) passa a vir da votação do grupo (60%) e dos números dos jogos.
+      atributos avaliados nem votos das rodadas; depois disso a <b>nota geral</b> (0 a 99) passa a vir da votação do grupo e dos números dos jogos (pesos em Configurações).
       O sorteio usa a nota geral. ${comNota.length} de ${ativos.length} com nota inicial.</p>
     <div class="tbl"><table class="lista-adm"><thead><tr><th>Jogador</th><th>Posições</th><th>Jogos</th><th>Nota inicial</th><th>Nota geral</th></tr></thead><tbody>
       ${ativos.map(j => `<tr><td><b class="${j.tipo === "Convidado" ? "conv" : ""}">${esc(j.nome)}</b></td>
@@ -657,8 +711,9 @@ async function admRegras(c) {
         <td class="acoes"><button class="btn perigo peq" onclick="admExcluirRegra(${r.id})">Excluir</button></td></tr>`).join("") || `<tr><td colspan="3" class="note">Nenhuma regra.</td></tr>`}
     </tbody></table></div></div>
   <div class="card"><h3>Opções do sorteio</h3>
-    ${OPCOES_SORTEIO.map(([k, t, d]) => `<label class="cv-item ${conf[k] !== "0" ? "on" : ""}" style="margin-bottom:6px"><input type="checkbox" ${conf[k] !== "0" ? "checked" : ""} onchange="admOpcaoSorteio('${k}', this.checked)">
-      <span>${t}</span><small>${d}</small></label>`).join("")}
+    ${OPCOES_SORTEIO.map(([k, t, d]) => k === "rodizio_banco" ? `<label class="cv-item ${conf[k] !== "0" ? "on" : ""}" style="margin-bottom:6px"><input type="checkbox" ${conf[k] !== "0" ? "checked" : ""} onchange="admOpcaoSorteio('${k}', this.checked ? 1 : 0)">
+      <span>${t}</span><small>${d}</small></label>`
+      : `<div class="cv-item op-imp ${+conf[k] ? "on" : ""}" style="margin-bottom:6px"><span>${t}</span><select aria-label="${t}" onchange="admOpcaoSorteio('${k}', this.value)">${opImp(conf[k])}</select><small>${d}</small></div>`).join("")}
   </div>`;
   rgCampos();
 }
@@ -667,7 +722,9 @@ function rgCampos() {
   document.querySelectorAll(".rg-j").forEach(l => { l.style.display = +l.dataset.n > qtd ? "none" : ""; });
   $(".rg-j[data-n='1'] span").textContent = qtd === 1 ? "Jogador" : "Jogador 1";
 }
-async function admOpcaoSorteio(k, on) { await API("PUT", "/api/admin/config", { [k]: on ? 1 : 0 }); renderAdmin("regras"); }
+/* importância do critério (mesma escala de Configurações); um valor fora da lista, ajustado lá, continua aparecendo */
+const opImp = v => [...new Set([0, 0.5, 1, 1.5, 2.5, Number(v) || 0])].sort((a, b) => a - b).map(n => `<option value="${n}" ${n === (Number(v) || 0) ? "selected" : ""}>${IMP(n)}${[0, 0.5, 1, 1.5, 2.5].includes(n) ? "" : ` (${String(n).replace(".", ",")})`}</option>`).join("");
+async function admOpcaoSorteio(k, v) { try { await API("PUT", "/api/admin/config", { [k]: Number(v) }); } catch (e) { alert(e.message); } renderAdmin("regras"); }
 async function admCriarRegra() {
   const qtd = TIPOS_REGRA[$("#rg-r").value][1];
   const jogadores = [1, 2, 3, 4].filter(n => n <= qtd).map(n => $("#rg-" + n).value).filter(Boolean);
@@ -719,8 +776,19 @@ async function admLog(c) {
   const { log } = await API("GET", "/api/admin/log");
   const nomes = { pin_criado: "criou o PIN", entrou: "entrou", pin_errado: "errou o PIN", aprovar: "foi aprovado", bloquear: "foi bloqueado",
     desbloquear: "foi desbloqueado", resetar: "teve o PIN resetado", "tornar-admin": "virou administrador", "tornar-jogador": "deixou de ser administrador" };
+  const dt = d => d.split("-").reverse().join("/");
+  const texto = ev => {
+    if (nomes[ev]) return nomes[ev];
+    const [a, b, c1, d1] = ev.split(":");
+    if (a === "perfil") return "mudou de perfil";
+    if (a === "jogo") return b === "excluiu" ? `excluiu o jogo de ${dt(c1)}` : `${b === "lancou" ? "lançou" : "alterou"} ${c1 === "escalado" ? "a escalação" : "o resultado"} de ${dt(d1)}`;
+    if (a === "placar") return `encerrou o jogo de ${dt(c1)} pelo placar`;
+    if (a === "churrasco") return b === "marcou" ? `marcou o churrasco de ${dt(c1)}` : `fechou a conta do churrasco de ${dt(c1)}`;
+    return { "aviso": "enviou um aviso ao grupo", "lembrete-lista": "lembrou quem não respondeu a lista", "fin": { pix: "mudou o Pix", inicio: "salvou a situação inicial do financeiro", cancelou: "cancelou um lançamento" }[b],
+      "foto-jogo": "enviou a foto de um jogo", "foto-jogo-excluida": "removeu a foto de um jogo" }[a] || esc(ev);
+  };
   c.innerHTML = `<div class="card"><div class="tbl"><table class="lista-adm"><thead><tr><th>Quando</th><th>Jogador</th><th>Evento</th></tr></thead><tbody>
-    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td>${nomes[l.evento] || (l.evento.startsWith("perfil:") ? "mudou de perfil" : esc(l.evento))}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
+    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td class="log-ev">${texto(l.evento)}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
     </tbody></table></div></div>`;
 }
 

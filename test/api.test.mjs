@@ -92,14 +92,15 @@ test("fluxo do administrador e do jogador", async () => {
   r = await chamar("GET", "/api/admin/acessos", null, ckJair);
   assert.equal(r.status, 403);
 
-  // resetar PIN derruba a sessão; novo PIN entra direto (já aprovado)
+  // resetar PIN derruba a sessão; novo PIN espera a aprovação de novo
   await chamar("POST", `/api/admin/acessos/${jair.id}/resetar`, null, ckAdm);
   r = await chamar("GET", "/api/eu", null, ckJair);
   assert.equal(r.corpo.id, null);
   r = await chamar("POST", "/api/auth/celular", { celular: "51988887777" });
   assert.equal(r.corpo.etapa, "criar_pin");
   r = await chamar("POST", "/api/auth/criar-pin", { celular: "51988887777", pin: "5555" });
-  assert.equal(r.corpo.etapa, "ok");
+  assert.equal(r.corpo.etapa, "aguardando");
+  await chamar("POST", `/api/admin/acessos/${jair.id}/aprovar`, null, ckAdm);
 
   // trava após 5 erros
   for (let i = 0; i < 5; i++) r = await chamar("POST", "/api/auth/entrar", { celular: "51988887777", pin: "9999" });
