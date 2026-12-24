@@ -107,7 +107,7 @@ async function usuarioDaSessao(req, env) {
     `SELECT j.id, j.nome, j.tipo, j.foto, a.papel, a.status, p.id AS perfil_id, p.nome AS perfil, p.sistema, p.permissoes
        FROM sessoes s JOIN jogadores j ON j.id = s.jogador_id JOIN acessos a ON a.jogador_id = j.id
        LEFT JOIN perfis p ON p.id = COALESCE(a.perfil_id, (SELECT id FROM perfis WHERE sistema = 'jogador'))
-      WHERE s.token_hash = ? AND s.expira_em > ?`
+      WHERE s.token_hash = ? AND s.expira_em > ? AND j.ativo = 1`
   ).bind(await sha256(token), agora()).first();
   if (!u || u.status !== "aprovado") return null;
   u.admin = u.papel === "admin" || u.sistema === "admin";
@@ -232,20 +232,20 @@ async function rotear(req, env, url) {
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
     if (rec === "listas" && m === "POST" && id && acao === "lembrar") return adminLembrarLista(env, adm, id);
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
-    if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, null, await corpo(req));
-    if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, +id, await corpo(req));
+    if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, adm, null, await corpo(req));
+    if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, adm, +id, await corpo(req));
     if (rec === "perfis" && m === "DELETE" && id) return adminExcluirPerfil(env, +id);
     if (rec === "acessos" && m === "PUT" && id && acao === "perfil") return adminPerfilDoAcesso(env, adm, +id, await corpo(req));
     if (rec === "acessos" && m === "GET" && !id) return adminListarAcessos(env);
     if (rec === "acessos" && m === "POST" && id && acao) return adminAcaoAcesso(env, adm, +id, acao);
     if (rec === "jogadores" && m === "GET" && !id) return adminListarJogadores(env, pode(adm, "jogadores", "acessos"));
-    if (rec === "jogadores" && m === "POST" && !id) return adminSalvarJogador(env, null, await corpo(req));
+    if (rec === "jogadores" && m === "POST" && !id) return adminSalvarJogador(env, adm, null, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id && acao === "card") return adminMarcarCard(env, +id, await corpo(req));
     if (rec === "jogadores" && m === "PUT" && id && acao === "pe") return adminMarcarPe(env, +id, await corpo(req));
-    if (rec === "jogadores" && m === "PUT" && id) return adminSalvarJogador(env, +id, await corpo(req));
+    if (rec === "jogadores" && m === "PUT" && id) return adminSalvarJogador(env, adm, +id, await corpo(req));
     if (rec === "jogos" && m === "GET" && id) return adminLerJogo(env, id);
-    if (rec === "jogos" && m === "PUT" && id) return adminSalvarJogo(env, id, await corpo(req));
-    if (rec === "jogos" && m === "DELETE" && id) return adminExcluirJogo(env, id);
+    if (rec === "jogos" && m === "PUT" && id) return adminSalvarJogo(env, adm, id, await corpo(req));
+    if (rec === "jogos" && m === "DELETE" && id) return adminExcluirJogo(env, adm, id);
     if (rec === "notas" && m === "PUT") return adminSalvarNotas(env, await corpo(req));
     if (rec === "sorteio" && m === "GET") return adminDadosSorteio(env, url.searchParams.get("data"));
     if (rec === "config" && m === "GET") return adminLerConfig(env);
@@ -340,6 +340,7 @@ async function authCriarPin(req, env) {
   if (!/^\d{4}$/.test(pin)) falha(400, "O PIN deve ter 4 números.");
   const j = cel && await buscarPorCelular(env, cel);
   if (!j) falha(404, "Celular não cadastrado.");
+  if (!j.ativo) falha(403, "Cadastro inativo. Fale com o administrador.");
   if (j.pin_hash) falha(409, "Este acesso já tem PIN. Use Entrar, ou peça ao administrador para resetar.");
   if (j.status === "bloqueado") falha(403, "Acesso bloqueado. Fale com o administrador.");
   const admin = ehAdminCelular(cel, env);
@@ -366,6 +367,7 @@ async function authEntrar(req, env) {
   const cel = normalizarCelular(b.celular);
   const j = cel && await buscarPorCelular(env, cel);
   if (!j || !j.pin_hash) falha(404, "Celular não cadastrado ou sem PIN.");
+  if (!j.ativo) falha(403, "Cadastro inativo. Fale com o administrador.");
   if (j.status === "bloqueado") falha(403, "Acesso bloqueado. Fale com o administrador.");
   if (j.travado_ate && j.travado_ate > agora()) falha(429, "Muitas tentativas erradas. Tente de novo em alguns minutos.");
   if (await hashPin(String(b.pin ?? ""), j.pin_sal, env) !== j.pin_hash) {
@@ -397,6 +399,12 @@ async function adminListarAcessos(env) {
   return json({ acessos: r.results });
 }
 
+const acessoDeAdmin = (env, id) => env.DB.prepare(
+  "SELECT 1 AS x FROM acessos a LEFT JOIN perfis p ON p.id = a.perfil_id WHERE a.jogador_id = ? AND (a.papel = 'admin' OR p.sistema = 'admin')").bind(id).first();
+/* quem não é administrador não mexe no acesso de um administrador nem dá esse perfil a ninguém */
+async function protegerAdmin(env, adm, id) {
+  if (!adm.admin && await acessoDeAdmin(env, id)) falha(403, "Só um administrador pode mudar o acesso de um administrador.");
+}
 async function adminAcaoAcesso(env, adm, id, acao) {
   const sql = {
     aprovar: "UPDATE acessos SET status = 'aprovado', aprovado_em = ?2 WHERE jogador_id = ?1",
@@ -407,6 +415,8 @@ async function adminAcaoAcesso(env, adm, id, acao) {
     "tornar-jogador": "UPDATE acessos SET papel = 'jogador', perfil_id = (SELECT id FROM perfis WHERE sistema = 'jogador') WHERE jogador_id = ?1",
   }[acao];
   if (!sql) falha(404, "Ação desconhecida.");
+  if (!adm.admin && acao === "tornar-admin") falha(403, "Só um administrador pode dar o perfil de administrador.");
+  await protegerAdmin(env, adm, id);
   if (id === adm.id && ["bloquear", "tornar-jogador"].includes(acao)) falha(400, "Você não pode fazer isso com o seu próprio acesso.");
   const stmts = [acao === "aprovar" ? env.DB.prepare(sql).bind(id, agora()) : env.DB.prepare(sql).bind(id)];
   if (["bloquear", "resetar"].includes(acao)) stmts.push(env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id));
@@ -586,6 +596,7 @@ async function notificar(env, ids, tipo, msg, chave) {
   }
   const alvos = await env.DB.prepare(
     `SELECT i.id, i.jogador_id, p.prefs FROM push_inscricoes i JOIN acessos a ON a.jogador_id = i.jogador_id AND a.status = 'aprovado'
+       JOIN jogadores j ON j.id = i.jogador_id AND j.ativo = 1
        LEFT JOIN notif_prefs p ON p.jogador_id = i.jogador_id
       WHERE ?1 IS NULL OR i.jogador_id IN (SELECT value FROM json_each(?1))`
   ).bind(ids ? JSON.stringify(ids) : null).all();
@@ -1067,7 +1078,7 @@ async function finPainel(env, u) {
   }
   return json(r);
 }
-const dataOk = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) && !isNaN(Date.parse(d));
+const dataOk = d => dataReal(d);
 const mesOk = d => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(d || ""));
 const valorOk = v => { const n = cent(Number(String(v ?? "").replace(",", "."))); return isFinite(n) ? n : NaN; };
 async function adminFin(env, adm, m, id, acao, url, req) {
@@ -1194,14 +1205,16 @@ async function adminListarPerfis(env) {
   return json({ permissoes: PERMISSOES, visitante: [...PERM_VISITANTE],
     perfis: r.results.map(p => ({ ...p, permissoes: p.sistema === "admin" ? [...CHAVES_PERM] : lerPerms(p.permissoes) })) });
 }
-async function adminSalvarPerfil(env, id, b) {
+async function adminSalvarPerfil(env, adm, id, b) {
   const nome = String(b.nome ?? "").trim().slice(0, 40);
   if (!nome) falha(400, "Dê um nome ao perfil.");
-  const atual = id ? await env.DB.prepare("SELECT sistema FROM perfis WHERE id = ?").bind(id).first() : null;
+  const atual = id ? await env.DB.prepare("SELECT sistema, permissoes FROM perfis WHERE id = ?").bind(id).first() : null;
   if (id && !atual) falha(404, "Perfil não encontrado.");
   if (atual?.sistema === "admin") falha(400, "O perfil Administrador sempre pode tudo.");
   let perms = (Array.isArray(b.permissoes) ? b.permissoes : []).filter(k => CHAVES_PERM.has(k));
   if (atual?.sistema === "visitante") perms = perms.filter(k => PERM_VISITANTE.has(k));
+  // quem não é administrador só dá permissões que ele mesmo tem (as que o perfil já tinha continuam)
+  if (!adm.admin) { const tinha = new Set(lerPerms(atual?.permissoes)); if (perms.some(k => !adm.perms.has(k) && !tinha.has(k))) falha(403, "Você só pode dar permissões que o seu perfil tem."); }
   const icone = String(b.icone ?? "").trim().slice(0, 4) || "🔑";
   if (id) await env.DB.prepare("UPDATE perfis SET nome = ?, icone = ?, permissoes = ? WHERE id = ?").bind(nome, icone, JSON.stringify(perms), id).run();
   else await env.DB.prepare("INSERT INTO perfis (nome, icone, permissoes, ordem) VALUES (?, ?, ?, 50)").bind(nome, icone, JSON.stringify(perms)).run();
@@ -1221,6 +1234,8 @@ async function adminPerfilDoAcesso(env, adm, id, b) {
   const p = await env.DB.prepare("SELECT id, sistema FROM perfis WHERE id = ?").bind(+b.perfil_id).first();
   if (!p || p.sistema === "visitante") falha(400, "Perfil inválido.");
   if (id === adm.id && p.sistema !== "admin" && adm.admin) falha(400, "Você não pode tirar o seu próprio perfil de administrador.");
+  if (id === adm.id && !adm.admin) falha(403, "Você não pode mudar o seu próprio perfil.");
+  await protegerAdmin(env, adm, id);
   if (p.sistema === "admin" && !adm.admin) falha(403, "Só um administrador pode dar o perfil de administrador.");
   const r = await env.DB.prepare("UPDATE acessos SET perfil_id = ?, papel = ? WHERE jogador_id = ?").bind(p.id, p.sistema === "admin" ? "admin" : "jogador", id).run();
   if (!r.meta.changes) falha(404, "Esse jogador ainda não tem acesso ao app.");
@@ -1245,7 +1260,7 @@ async function adminListarJogadores(env, comCelular = true) {
   return json({ jogadores: comCelular ? r.results : r.results.map(({ celular, ...j }) => ({ ...j, tem_celular: !!celular })) });
 }
 
-async function adminSalvarJogador(env, id, b) {
+async function adminSalvarJogador(env, adm, id, b) {
   const nome = String(b.nome ?? "").trim().replace(/\s+/g, " ");
   if (!nome) falha(400, "Informe o nome.");
   const tipo = b.tipo === "Convidado" ? "Convidado" : "Fixo";
@@ -1255,12 +1270,20 @@ async function adminSalvarJogador(env, id, b) {
   const p1 = pos(b.pos_principal);
   // a nota do administrador é gravada só pela rota /api/admin/notas
   const pe = b.pe ? (PES.includes(b.pe) ? b.pe : falha(400, `Pé inválido: ${b.pe}`)) : null;
+  const inativar = !!id && (b.ativo === false || b.ativo === 0);
+  if (inativar && id === adm.id) falha(400, "Você não pode inativar o seu próprio cadastro.");
+  if (id && !adm.admin && await acessoDeAdmin(env, id)) falha(403, "Só um administrador pode mudar o cadastro de um administrador.");
   const vals = [nome, tipo, celular, p1, pos(b.pos_secundaria), b.ativo === false || b.ativo === 0 ? 0 : 1, b.joga_no_gol || p1 === "Goleiro" ? 1 : 0, b.card_convidado ? 1 : 0, pe];
   try {
     if (id) {
       await env.DB.prepare(
         "UPDATE jogadores SET nome=?, tipo=?, celular=?, pos_principal=?, pos_secundaria=?, ativo=?, joga_no_gol=?, card_convidado=?, pe=? WHERE id=?"
       ).bind(...vals, id).run();
+      // inativo sai do app na hora e não recebe mais avisos
+      if (inativar) await env.DB.batch([
+        env.DB.prepare("DELETE FROM sessoes WHERE jogador_id = ?").bind(id),
+        env.DB.prepare("DELETE FROM push_inscricoes WHERE jogador_id = ?").bind(id),
+      ]);
     } else {
       const r = await env.DB.prepare(
         "INSERT INTO jogadores (nome, tipo, celular, pos_principal, pos_secundaria, ativo, joga_no_gol, card_convidado, pe) VALUES (?,?,?,?,?,?,?,?,?)"
@@ -1287,8 +1310,16 @@ async function adminMarcarCard(env, id, b) {
 const TEM_CARD = "(tipo = 'Fixo' OR card_convidado = 1)";
 
 /* ------------------------------------------------------------------ admin: jogos */
-const dataValida = d => /^\d{4}-\d{2}-\d{2}$/.test(d) || falha(400, "Data inválida.");
+const dataReal = d => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? new Date(d + "T00:00:00Z") : null; return !!t && !isNaN(t) && t.toISOString().slice(0, 10) === d; };
+const dataValida = d => dataReal(d) || falha(400, "Data inválida.");
 
+/* impressão digital do jogo no banco: muda com qualquer lance, troca ou edição (protege de salvar por cima com uma tela antiga) */
+async function versaoJogo(env, data) {
+  const r = await env.DB.prepare(
+    `SELECT g.status, (SELECT group_concat(x, ';') FROM (SELECT p.jogador_id || ':' || p.time || ':' || p.goleiro || ':' || COALESCE(p.titular, '') || ':' || p.gols || ':' || p.gols_contra || ':' ||
+        p.advertencia || ':' || p.assistencias || ':' || p.defesas AS x FROM participacoes p WHERE p.jogo_id = g.id ORDER BY p.jogador_id)) AS ps FROM jogos g WHERE g.data = ?`).bind(data).first();
+  return r ? (await sha256(`${r.status}|${r.ps || ""}`)).slice(0, 16) : null;
+}
 async function adminLerJogo(env, data) {
   dataValida(data);
   const jogo = await env.DB.prepare("SELECT id, data, status, obs FROM jogos WHERE data = ?").bind(data).first();
@@ -1298,10 +1329,21 @@ async function adminLerJogo(env, data) {
        JOIN jogadores j ON j.id = p.jogador_id WHERE p.jogo_id = ? ORDER BY p.ordem`
   ).bind(jogo.id).all();
   const conv = x => ({ nome: x.nome, goleiro: !!x.goleiro, titular: x.titular, capitao: !!x.capitao, camisa: x.camisa ?? "", gols: x.gols, gc: x.gols_contra, adv: !!x.advertencia });
-  return json({ jogo: { ...jogo, azul: p.results.filter(x => x.time === "Azul").map(conv), verde: p.results.filter(x => x.time === "Verde").map(conv) } });
+  return json({ jogo: { ...jogo, versao: await versaoJogo(env, data), azul: p.results.filter(x => x.time === "Azul").map(conv), verde: p.results.filter(x => x.time === "Verde").map(conv) } });
 }
 
-async function adminSalvarJogo(env, data, b) {
+/* a lista de lances e trocas acompanha a correção do jogo: tira o que sobrou (os últimos) e corrige o time.
+   Gol a mais que os lances aparece em Jogos como "sem minuto". */
+const acertarLances = (env, jogoId) => [
+  env.DB.prepare(`DELETE FROM lances WHERE id IN (SELECT id FROM (
+      SELECT l.id, ROW_NUMBER() OVER (PARTITION BY l.jogador_id, l.tipo ORDER BY l.id) AS n,
+             COALESCE(CASE l.tipo WHEN 'gol' THEN p.gols WHEN 'gol_contra' THEN p.gols_contra WHEN 'assistencia' THEN p.assistencias ELSE p.defesas END, 0) AS q
+        FROM lances l LEFT JOIN participacoes p ON p.jogo_id = l.jogo_id AND p.jogador_id = l.jogador_id WHERE l.jogo_id = ?) WHERE n > q)`).bind(jogoId),
+  env.DB.prepare("UPDATE lances SET time = (SELECT p.time FROM participacoes p WHERE p.jogo_id = lances.jogo_id AND p.jogador_id = lances.jogador_id) WHERE jogo_id = ?").bind(jogoId),
+  env.DB.prepare(`DELETE FROM substituicoes WHERE jogo_id = ?1 AND (sai_id NOT IN (SELECT jogador_id FROM participacoes WHERE jogo_id = ?1)
+      OR entra_id NOT IN (SELECT jogador_id FROM participacoes WHERE jogo_id = ?1))`).bind(jogoId),
+];
+async function adminSalvarJogo(env, adm, data, b) {
   dataValida(data);
   const status = b.status === "escalado" ? "escalado" : "finalizado";
   const novos = (b.novos || []).map(n => ({ nome: String(n.nome || "").trim().replace(/\s+/g, " "), tipo: n.tipo === "Fixo" ? "Fixo" : "Convidado" })).filter(n => n.nome);
@@ -1321,6 +1363,10 @@ async function adminSalvarJogo(env, data, b) {
   }
   if (!parts.some(x => x.time === "Azul") || !parts.some(x => x.time === "Verde")) falha(400, "Os dois times precisam ter jogadores.");
 
+  const atual = await env.DB.prepare("SELECT id, status FROM jogos WHERE data = ?").bind(data).first();
+  if (atual?.status === "finalizado" && status === "escalado") falha(409, "Este jogo já foi finalizado. Para corrigir, use Lançar jogo.");
+  if (b.versao && b.versao !== await versaoJogo(env, data)) falha(409, "O jogo mudou depois que esta tela foi aberta (gols marcados no placar ou outra pessoa editou). Abra a versão atual antes de salvar.");
+
   // todos os nomes precisam existir (ou estar entre os novos)
   const existentes = await env.DB.prepare("SELECT nome FROM jogadores").all();
   const conhecidos = new Set([...existentes.results.map(r => r.nome.toLowerCase()), ...novos.map(n => n.nome.toLowerCase())]);
@@ -1328,8 +1374,14 @@ async function adminSalvarJogo(env, data, b) {
   if (desconhecido) falha(400, `${desconhecido.nome} não está cadastrado.`);
 
   const ant = await env.DB.prepare(
-    `SELECT j.nome, p.assistencias, p.defesas, p.capitao, p.em_campo FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id JOIN jogos g ON g.id = p.jogo_id WHERE g.data = ?`).bind(data).all();
+    `SELECT j.nome, p.gols, p.gols_contra, p.advertencia, p.assistencias, p.defesas, p.capitao, p.em_campo FROM participacoes p JOIN jogadores j ON j.id = p.jogador_id JOIN jogos g ON g.id = p.jogo_id WHERE g.data = ?`).bind(data).all();
   const antes = Object.fromEntries(ant.results.map(x => [x.nome.toLowerCase(), x]));
+  // times publicados de novo pelo sorteio com o jogo em andamento: mantém o que já foi marcado
+  if (b.sorteio) {
+    const fora = ant.results.filter(a => (a.gols || a.gols_contra || a.assistencias || a.defesas) && !vistos.has(a.nome.toLowerCase())).map(a => a.nome);
+    if (fora.length) falha(409, `${fora.join(", ")} já tem lance marcado neste jogo e não pode sair dos times. Desfaça o lance no placar antes.`);
+    for (const x of parts) { const a = antes[x.nome.toLowerCase()]; if (a) { x.gols = a.gols; x.gc = a.gols_contra; x.adv = a.advertencia; } }
+  }
   for (const x of parts) { const a = antes[x.nome.toLowerCase()]; x.ast = a?.assistencias || 0; x.def = a?.defesas || 0;
     if (x.cap == null) x.cap = a?.capitao || 0; x.campo = status === "escalado" && a ? a.em_campo : null; }
   // um capitão por time, no máximo
@@ -1353,6 +1405,7 @@ async function adminSalvarJogo(env, data, b) {
               json_extract(value, '$.ast'), json_extract(value, '$.def'), json_extract(value, '$.cap'), json_extract(value, '$.campo')
          FROM json_each(?2)`
     ).bind(data, JSON.stringify(parts)),
+    ...(atual ? acertarLances(env, atual.id) : []),
   ]);
   if (status === "finalizado") await abrirVotacaoAuto(env, data);
   if (status === "escalado") {
@@ -1362,11 +1415,13 @@ async function adminSalvarJogo(env, data, b) {
       { titulo: `⚽ Times de ${dataCurta(data)} publicados`, corpo: `Você está no ${t === "Azul" ? "🔵 Azul" : "🟢 Verde"}. Toque para ver os times.`, url: "/#hoje" });
   }
   const placar = t => parts.filter(x => x.time === t).reduce((s, x) => s + x.gols, 0) + parts.filter(x => x.time !== t).reduce((s, x) => s + x.gc, 0);
-  return json({ ok: true, status, jogadores: parts.length, azul: placar("Azul"), verde: placar("Verde") });
+  await logar(env, adm.id, `jogo:${atual ? "alterou" : "lancou"}:${status}:${data}`);
+  return json({ ok: true, status, versao: await versaoJogo(env, data), jogadores: parts.length, azul: placar("Azul"), verde: placar("Verde") });
 }
 
-async function adminExcluirJogo(env, data) {
+async function adminExcluirJogo(env, adm, data) {
   dataValida(data);
+  await logar(env, adm.id, "jogo:excluiu:" + data);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM participacoes WHERE jogo_id = (SELECT id FROM jogos WHERE data = ?)").bind(data),
     env.DB.prepare("DELETE FROM jogos WHERE data = ?").bind(data),

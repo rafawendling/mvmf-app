@@ -50,7 +50,8 @@ const SR = (() => {
         <div class="contagem"><b>${E.presentes.length}</b> presentes · <b>${gks.size}</b> goleiro(s) · <b>${linha}</b> na linha
           ${linha ? `(${Math.ceil(linha / 2)} x ${Math.floor(linha / 2)})` : ""}</div>
       </div>
-      ${B.jogoNaData ? `<div class="msg info">Já existe ${B.jogoNaData.status === "escalado" ? "uma escalação publicada" : "um jogo finalizado"} em ${fmt(E.data)}. Publicar um novo sorteio substitui a escalação.</div>` : ""}
+      ${B.jogoNaData ? (B.jogoNaData.status === "escalado" ? `<div class="msg info">Já existe uma escalação publicada em ${fmt(E.data)}. Publicar um novo sorteio substitui a escalação e mantém os gols já marcados no placar.</div>`
+        : `<div class="msg err">O jogo de ${fmt(E.data)} já foi finalizado. Não dá para publicar outro sorteio nessa data; para corrigir, use Lançar jogo.</div>`) : ""}
       <p class="note">Marque quem vai jogar. Para quem vai ficar no gol hoje, toque no 🧤. Goleiros de posição já vêm marcados.</p>
       ${B.lista ? `<div class="msg info">Lista de presença: <b>${B.lista.linha.length}</b> na linha e <b>${B.lista.goleiros.length}</b> no gol${B.lista.fila ? ` · ${B.lista.fila} na fila` : ""}.
         <button class="btn ok peq" onclick="SR.usarLista()">Usar a lista de presença</button></div>` : ""}
@@ -166,6 +167,11 @@ const SR = (() => {
       const proxima = typeof PR !== "undefined" && PR.dados?.lista?.data;
       if (!E || !E.data || E.data < hojeISO()) E = { data: proxima || proximoSabado(), presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
       await carregar(E.data);
+      // o jogo dessa data já terminou: parte para o próximo
+      if (B.jogoNaData?.status === "finalizado" && proxima && proxima > E.data) {
+        E = { data: proxima, presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
+        await carregar(E.data);
+      }
       E.presentes = E.presentes.filter(id => jog(id));
       // vindo da lista de presença (ou sem ninguém marcado ainda): já traz os confirmados
       if (B.lista && !E.times && (SR.usarListaAoAbrir || !E.presentes.length)) { SR.usarListaAoAbrir = false; aplicarLista(); }
@@ -251,7 +257,7 @@ const SR = (() => {
           .sort(([a, va], [b, vb]) => papelOrdem[va.papel] - papelOrdem[vb.papel] || porPosicao(jog(+a), jog(+b))).map(([id, v]) => ({
           nome: nomeId[id], goleiro: v.papel === "gol" || v.papel === "golres", titular: v.papel !== "reserva" && v.papel !== "golres", capitao: capDe(nome) === +id, camisa: "", gols: 0, gc: 0, adv: false,
         }));
-        await api("PUT", "/api/admin/jogos/" + E.data, { status: "escalado", azul: lista("Azul"), verde: lista("Verde") });
+        await api("PUT", "/api/admin/jogos/" + E.data, { status: "escalado", sorteio: true, azul: lista("Azul"), verde: lista("Verde") });
         await carregar(E.data);
         if (typeof iniciarEstatisticas === "function") iniciarEstatisticas();
         render(`<div class="msg ok">✅ Times publicados. Todos já veem em “Times do dia”.</div>`);

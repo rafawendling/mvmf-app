@@ -72,7 +72,7 @@ const LC = (() => {
       <div class="times">${timeHTML("azul")}${timeHTML("verde")}</div>
       <div class="card" style="margin-top:12px">
         <div class="form-grid">
-          <button class="btn sec" onclick="LC.salvar('escalado')">💾 Salvar só a escalação (jogo em andamento)</button>
+          ${st === "finalizado" ? "" : `<button class="btn sec" onclick="LC.salvar('escalado')">💾 Salvar só a escalação (jogo em andamento)</button>`}
           <button class="btn ok" onclick="LC.salvar('finalizado')">✅ Salvar jogo finalizado (${a} x ${v})</button>
         </div>
         <button class="link" onclick="LC.limpar()">Começar de novo</button>
@@ -93,6 +93,12 @@ const LC = (() => {
       await carregarBase();
       try { J = JSON.parse(localStorage.getItem(RASCUNHO)); } catch (e) { J = null; }
       if (!J || !J.azul) J = novoJogo();
+      // rascunho de um jogo que mudou no servidor (gols no placar, outra pessoa editou): vale o que está lançado
+      if (J.editando) {
+        const { jogo } = await api("GET", "/api/admin/jogos/" + J.data).catch(() => ({}));
+        if (jogo && jogo.versao !== J.versao) return this.abrir("O jogo mudou depois que você abriu esta tela. Carreguei a versão atual.");
+        if (jogo === null) J = novoJogo(J.data);
+      }
       // jogo com escalação publicada (sorteio) abre já preenchido, a não ser que haja um rascunho desse mesmo dia
       const esc_ = BASE.jogos.filter(j => j.status === "escalado").sort((a, b) => b.data.localeCompare(a.data))[0];
       const vazio = !J.azul.length && !J.verde.length;
@@ -101,7 +107,7 @@ const LC = (() => {
     },
     mudarData(d) {
       const vazio = !J.azul.length && !J.verde.length;
-      J.data = d; J.editando = false; guardar();
+      J.data = d; J.editando = false; J.versao = null; guardar();
       if (vazio && status(d) === "escalado") return this.abrir();
       render();
     },
@@ -128,14 +134,14 @@ const LC = (() => {
     campo(k, i, f, v) { J[k][i][f] = v; guardar(); if (f !== "camisa") render(); },
     rm(k, i) { if (confirm(`Remover ${J[k][i].nome}?`)) { J[k].splice(i, 1); guardar(); render(); } },
     limpar() { if (confirm("Apagar o que foi preenchido e começar de novo?")) { J = novoJogo(J.data); guardar(); render(); } },
-    async abrir() {
+    async abrir(aviso) {
       el.innerHTML = `<div class="note">Abrindo jogo…</div>`;
       try {
         const { jogo } = await api("GET", "/api/admin/jogos/" + J.data);
         if (jogo) { const semNum = l => jogo.status === "escalado" ? l.map(p => ({ ...p, camisa: "" })) : l;
-          J = { ...novoJogo(J.data), azul: semNum(jogo.azul), verde: semNum(jogo.verde), obs: jogo.obs || "", editando: true }; guardar(); }
+          J = { ...novoJogo(J.data), azul: semNum(jogo.azul), verde: semNum(jogo.verde), obs: jogo.obs || "", editando: true, versao: jogo.versao }; guardar(); }
       } catch (e) { alert("Erro: " + e.message); }
-      render();
+      render(aviso ? `<div class="msg info">${esc(aviso)}</div>` : "");
     },
     async salvar(st) {
       const [a, v] = placar();
@@ -151,15 +157,15 @@ const LC = (() => {
       if (st0 && !J.editando) txt += `\n\n⚠ Já existe um jogo em ${fmt(J.data)}. Ele será substituído.`;
       if (!confirm(txt)) return;
       try {
-        const r = await api("PUT", "/api/admin/jogos/" + J.data, { ...J, status: st });
+        const r = await api("PUT", "/api/admin/jogos/" + J.data, { ...J, versao: J.editando ? J.versao : undefined, status: st });
         localStorage.removeItem(RASCUNHO);
         await carregarBase();
         const data = J.data;
-        if (st === "escalado") { J.editando = true; J.novos = []; guardar(); } else J = novoJogo(data);
+        if (st === "escalado") { J.editando = true; J.versao = r.versao; J.novos = []; guardar(); } else J = novoJogo(data);
         render(`<div class="msg ok">✅ ${st === "escalado" ? "Escalação salva" : "Jogo salvo"}: ${fmt(data)} · Azul ${r.azul} x ${r.verde} Verde (${r.jogadores} jogadores).</div>`);
         if (typeof iniciarEstatisticas === "function") iniciarEstatisticas();
       } catch (e) {
-        render(`<div class="msg err">Não foi salvo: ${esc(e.message)}</div>`);
+        render(`<div class="msg err">Não foi salvo: ${esc(e.message)}${e.status === 409 && J.editando ? ` <button class="btn sec peq" onclick="LC.abrir()">Abrir a versão atual</button>` : ""}</div>`);
       }
     },
   };
