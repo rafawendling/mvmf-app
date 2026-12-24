@@ -572,7 +572,7 @@ export const TIPOS_NOTIF = [
   ["fila", "Entrei na lista (saí da fila)", true], ["times", "Times publicados", true], ["votacao", "Votação aberta", true],
   ["lembrete_voto", "Lembrete de votar antes de fechar", true], ["craque", "Craque e resumo da rodada", true],
   ["atributos", "Avaliação de atributos aberta", false], ["avisos", "Avisos do organizador", true],
-  ["churrasco", "Churrasco pós-jogo", true],
+  ["churrasco", "Churrasco pós-jogo", true], ["fim_tempo", "Fim do tempo no placar ao vivo (se o celular estiver bloqueado)", false],
 ];
 const dataCurta = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
 const prefAtiva = (prefs, tipo) => { const p = JSON.parse(prefs || "{}"); return tipo in p ? !!p[tipo] : TIPOS_NOTIF.find(t => t[0] === tipo)?.[2] ?? true; };
@@ -677,6 +677,7 @@ async function tarefasAgendadas(env) {
       await notificar(env, falta.results.map(x => x.jogador_id), "lembrete_voto",
         { titulo: "🗳️ Falta o seu voto", corpo: `A votação do jogo de ${dataCurta(g.data)} fecha em breve.`, url: "/#votar" }, "lembrete-voto:" + g.id);
     }
+    if (num(cfg.modulo_placar, 1) === 1) await avisarFimDoTempo(env, cfg);
     // automático desligado (padrão): o aviso só sai pelo botão em Administração › Votações
     if (num(cfg.notif_craque_automatico, 0) === 1 && fechadas.results.length) {
       const comCraque = await jogosComCraque(env, fechadas.results.map(g => g.id));
@@ -685,6 +686,17 @@ async function tarefasAgendadas(env) {
   }
   await alertaChuva(env, cfg).catch(e => console.error("chuva", e));
   await processarFila(env, 10);
+}
+/* placar ao vivo: avisa por push que o tempo acabou (reserva do alarme da tela; o cron roda a cada minuto) */
+async function avisarFimDoTempo(env, cfg) {
+  const jogos = await env.DB.prepare(`SELECT id, vivo_inicio, vivo_acumulado, vivo_etapa, vivo_tempo_min, vivo_aviso FROM jogos
+    WHERE status = 'escalado' AND vivo_inicio IS NOT NULL AND COALESCE(vivo_etapa, '1T') IN ('1T', '2T') AND COALESCE(vivo_aviso, 0) >= 0`).all();
+  for (const g of jogos.results) {
+    const aviso = avisoJogo(g, cfg.placar_tempo_min), et = g.vivo_etapa === "2T" ? "2º" : "1º";
+    if (segundosJogo(g) < aviso) continue;
+    await notificar(env, null, "fim_tempo", { titulo: `⏰ Fim do ${et} tempo`, corpo: `Passou de ${Math.floor(aviso / 60)} min. O relógio continua correndo até alguém pausar.`, url: "/#placar" },
+      `fim-tempo:${g.id}:${g.vivo_etapa || "1T"}:${aviso}`);
+  }
 }
 /* avisa quem saiu da fila e entrou na lista por causa desta mudança */
 async function comAvisoDaFila(env, data, quemMudou, mudar) {
@@ -745,9 +757,12 @@ async function adminAviso(env, adm, b) {
 const COL_LANCE = { gol: "gols", gol_contra: "gols_contra", assistencia: "assistencias", defesa: "defesas" };
 const segundosJogo = g => (g.vivo_acumulado || 0) + (g.vivo_inicio ? Math.max(0, Math.floor((Date.now() - Date.parse(g.vivo_inicio)) / 1000)) : 0);
 const ETAPAS = ["1T", "INT", "2T", "FIM"];
+/* duração do tempo (min) e segundo em que o alarme toca no tempo atual (-1 = sem alarme) */
+const tempoMinJogo = (g, padrao) => Math.max(1, Math.min(90, g.vivo_tempo_min || num(padrao, 20)));
+const avisoJogo = (g, padrao) => g.vivo_aviso == null ? tempoMinJogo(g, padrao) * 60 : g.vivo_aviso;
 const tempoDaEtapa = e => e === "2T" || e === "FIM" ? 2 : 1;
 async function verPlacar(env, data, gestao) {
-  const cols = "id, data, status, vivo_inicio, vivo_acumulado, vivo_ativo, vivo_etapa, vivo_seg1";
+  const cols = "id, data, status, vivo_inicio, vivo_acumulado, vivo_ativo, vivo_etapa, vivo_seg1, vivo_tempo_min, vivo_aviso";
   const g = data
     ? await env.DB.prepare(`SELECT ${cols} FROM jogos WHERE data = ?`).bind(data).first()
     : await env.DB.prepare(`SELECT ${cols} FROM jogos WHERE status = 'escalado' AND vivo_ativo = 1 ORDER BY data DESC LIMIT 1`).first();
@@ -760,7 +775,7 @@ async function verPlacar(env, data, gestao) {
     env.DB.prepare("SELECT l.id, l.tipo, l.jogador_id, l.time, l.minuto, l.tempo, l.ref_id, l.criado_em, j.nome FROM lances l JOIN jogadores j ON j.id = l.jogador_id WHERE l.jogo_id = ? ORDER BY l.id").bind(g.id),
     env.DB.prepare(`SELECT s.id, s.time, s.sai_id, s.entra_id, s.tempo, s.minuto, s.criado_em, a.nome AS sai, b.nome AS entra FROM substituicoes s
       JOIN jogadores a ON a.id = s.sai_id JOIN jogadores b ON b.id = s.entra_id WHERE s.jogo_id = ? ORDER BY s.id`).bind(g.id),
-    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('placar_assistencias', 'placar_defesas', 'placar_substituicao', 'jogo_duracao')"),
+    env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('placar_assistencias', 'placar_defesas', 'placar_substituicao', 'placar_tempo_min')"),
   ]);
   const c = Object.fromEntries(cfg.results.map(x => [x.chave, x.valor]));
   const pl = t => ps.results.filter(p => p.time === t).reduce((a, p) => a + p.gols, 0) + ps.results.filter(p => p.time !== t).reduce((a, p) => a + p.gols_contra, 0);
@@ -769,7 +784,7 @@ async function verPlacar(env, data, gestao) {
   const p1 = t => l1.filter(l => l.tipo === "gol" && l.time === t).length + l1.filter(l => l.tipo === "gol_contra" && l.time !== t).length;
   return json({ jogo: { id: g.id, data: g.data, status: g.status, ativo: !!g.vivo_ativo, rodando: !!g.vivo_inicio, segundos: segundosJogo(g),
       etapa: ETAPAS.includes(g.vivo_etapa) ? g.vivo_etapa : "1T", seg1: g.vivo_seg1 || 0, azul: pl("Azul"), verde: pl("Verde"),
-      primeiro: { azul: p1("Azul"), verde: p1("Verde") } },
+      primeiro: { azul: p1("Azul"), verde: p1("Verde") }, tempo_min: tempoMinJogo(g, c.placar_tempo_min), aviso: avisoJogo(g, c.placar_tempo_min) },
     jogadores: ps.results, lances: ls.results, substituicoes: subs.results, gestao,
     opcoes: { assistencias: num(c.placar_assistencias, 1) === 1, defesas: num(c.placar_defesas, 0) === 1, substituicao: num(c.placar_substituicao, 0) === 1 } });
 }
@@ -782,7 +797,7 @@ async function desfazerSubstituicao(env, jogoId, s) {
 }
 async function adminPlacar(env, adm, m, data, acao, lanceId, req) {
   dataValida(data);
-  const g = await env.DB.prepare("SELECT id, data, status, vivo_inicio, vivo_acumulado, vivo_etapa FROM jogos WHERE data = ?").bind(data).first();
+  const g = await env.DB.prepare("SELECT id, data, status, vivo_inicio, vivo_acumulado, vivo_etapa, vivo_tempo_min, vivo_aviso FROM jogos WHERE data = ?").bind(data).first();
   if (!g) falha(404, "Esse jogo ainda não tem times publicados.");
   const etapa = ETAPAS.includes(g.vivo_etapa) ? g.vivo_etapa : "1T";
   if (m === "GET") return verPlacar(env, data, true);
@@ -791,17 +806,25 @@ async function adminPlacar(env, adm, m, data, acao, lanceId, req) {
   if (acao === "relogio") {
     const seg = segundosJogo(g);
     const U = (sql, ...v) => env.DB.prepare(sql).bind(...v, g.id);
+    const padrao = (await env.DB.prepare("SELECT valor FROM config WHERE chave = 'placar_tempo_min'").first())?.valor;
+    const aviso = avisoJogo(g, padrao), minutos = Math.round(+b.minutos);
+    // pausar depois do fim do tempo desliga o alarme desse tempo
+    const avisoPausa = aviso >= 0 && seg >= aviso ? -1 : g.vivo_aviso;
     const st = b.acao === "iniciar" ? (etapa === "INT" || etapa === "FIM" ? null : U("UPDATE jogos SET vivo_inicio = COALESCE(vivo_inicio, ?), vivo_ativo = 1 WHERE id = ?", agora()))
-      : b.acao === "pausar" ? U("UPDATE jogos SET vivo_acumulado = ?, vivo_inicio = NULL WHERE id = ?", seg)
-      : b.acao === "zerar" ? U("UPDATE jogos SET vivo_acumulado = 0, vivo_inicio = NULL WHERE id = ?")
+      : b.acao === "pausar" ? U("UPDATE jogos SET vivo_acumulado = ?, vivo_inicio = NULL, vivo_aviso = ? WHERE id = ?", seg, avisoPausa)
+      : b.acao === "zerar" ? U("UPDATE jogos SET vivo_acumulado = 0, vivo_inicio = NULL, vivo_aviso = NULL WHERE id = ?")
+      // duração do tempo neste jogo (o alarme volta a contar pela nova duração)
+      : b.acao === "duracao" && minutos >= 1 && minutos <= 90 ? U("UPDATE jogos SET vivo_tempo_min = ?, vivo_aviso = NULL WHERE id = ?", minutos)
+      // mais tempo: cala o alarme e avisa de novo daqui a 5 minutos
+      : b.acao === "mais_tempo" && (etapa === "1T" || etapa === "2T") ? U("UPDATE jogos SET vivo_aviso = ? WHERE id = ?", Math.max(seg, aviso) + 300)
       // encerrar o tempo: 1º → intervalo; 2º → fim (falta confirmar o jogo)
       : b.acao === "fim_tempo" && etapa === "1T" ? U("UPDATE jogos SET vivo_etapa = 'INT', vivo_seg1 = ?, vivo_acumulado = ?, vivo_inicio = NULL, vivo_ativo = 1 WHERE id = ?", seg, seg)
       : b.acao === "fim_tempo" && etapa === "2T" ? U("UPDATE jogos SET vivo_etapa = 'FIM', vivo_acumulado = ?, vivo_inicio = NULL WHERE id = ?", seg)
       // 2º tempo começa do zero
-      : b.acao === "iniciar_2t" && etapa === "INT" ? U("UPDATE jogos SET vivo_etapa = '2T', vivo_acumulado = 0, vivo_inicio = ?, vivo_ativo = 1 WHERE id = ?", agora())
+      : b.acao === "iniciar_2t" && etapa === "INT" ? U("UPDATE jogos SET vivo_etapa = '2T', vivo_acumulado = 0, vivo_inicio = ?, vivo_ativo = 1, vivo_aviso = NULL WHERE id = ?", agora())
       // voltar: intervalo → 1º tempo, fim → 2º tempo (pausado, continua de onde parou)
-      : b.acao === "voltar" && etapa === "INT" ? U("UPDATE jogos SET vivo_etapa = '1T' WHERE id = ?")
-      : b.acao === "voltar" && etapa === "FIM" ? U("UPDATE jogos SET vivo_etapa = '2T' WHERE id = ?") : null;
+      : b.acao === "voltar" && etapa === "INT" ? U("UPDATE jogos SET vivo_etapa = '1T', vivo_aviso = -1 WHERE id = ?")
+      : b.acao === "voltar" && etapa === "FIM" ? U("UPDATE jogos SET vivo_etapa = '2T', vivo_aviso = -1 WHERE id = ?") : null;
     if (!st) falha(400, "Ação inválida agora.");
     await st.run();
     return verPlacar(env, data, true);

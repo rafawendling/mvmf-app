@@ -699,7 +699,7 @@ label.btn{display:inline-block;cursor:pointer}
 .pl-j.banco{background:#fff;border:1px dashed #c9ced8;color:#6b7280}
 .pl-sub{display:block;width:100%;border:0;border-radius:10px;padding:9px;font:inherit;font-size:13px;font-weight:800;background:#fff3e6;color:#b45f06;margin-top:6px;cursor:pointer}
 .pl-int{text-align:center;color:#6b7280;font-weight:800;font-size:11px;letter-spacing:1px;padding:8px 0;border-bottom:1px solid #eef0f3}
-.pl-fimt{width:100%;margin-top:10px;padding:14px;background:#f08a24;color:#fff}
+.pl-fimt{width:100%;margin:0 0 10px;padding:14px;background:#f08a24;color:#fff}
 .pl-volta{width:100%;margin-top:8px}
 .pl-conf{border:2px solid #c0392b;text-align:center}.pl-conf .note{margin:6px 0}
 .pl-res{display:flex;justify-content:center;align-items:center;gap:10px;font-weight:900;margin:8px 0}
@@ -796,3 +796,19 @@ label.btn{display:inline-block;cursor:pointer}
 .potes-card th,.potes-card td{padding:6px 8px;text-align:center;border-bottom:1px solid #e6e9ef}
 .potes-card th.a{color:var(--azul)} .potes-card th.v{color:var(--verde)}
 .potes-card tr.ruim td{background:#fde8e6;color:#7d2016;font-weight:700}
+/* placar: cronômetro com botão principal, alarme de fim de tempo e barra de desfazer */
+.pl-dur-t{display:block;font-size:11px;color:#c7ccd6;margin-top:3px}
+.pl-ctrl{display:flex;gap:8px;margin:10px 0}.pl-ctrl .btn{flex:1;padding:16px;font-size:17px}
+.pl-pausa{background:var(--navy);color:#fff}
+.pl-mais{border:0;border-radius:12px;background:#eef1f6;color:var(--ink);font:inherit;font-size:22px;font-weight:900;width:56px;cursor:pointer}
+.pl-dur{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-weight:700;font-size:14px}
+.pl-dur select{font:inherit;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#fff}
+.pl-op-m{width:100%;margin-top:8px;text-align:left}
+.pl-alarme{margin-top:10px;border-radius:14px;padding:12px 14px;background:#fff3e6;border:2px solid #f08a24;color:#7a3d00}
+.pl-alarme b{display:block;font-size:18px}.pl-alarme span{font-size:13px}
+.pl-alarme.on{animation:pl-pisca 1s infinite}
+@keyframes pl-pisca{50%{background:#ffd9b0}}
+#pl-desf{position:fixed;left:12px;right:12px;top:-90px;z-index:70;max-width:536px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:var(--navy);color:#fff;border-radius:14px;padding:12px 14px;font-weight:700;font-size:14px;transition:top .2s;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#pl-desf.on{top:calc(12px + env(safe-area-inset-top))}
+#pl-desf button{border:0;border-radius:10px;background:#fff;color:var(--navy);font:inherit;font-size:14px;font-weight:800;padding:8px 12px;cursor:pointer;white-space:nowrap}

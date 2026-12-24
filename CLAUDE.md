@@ -32,7 +32,7 @@ Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**:
 | `public/js/config.js` | Tela de Configurações (`CFG_GRUPOS`) |
 | `public/js/notificacoes.js`, `public/sw.js` | Inscrição nas notificações e service worker |
 | `public/app.css` | Estilos |
-| `migrations/` | Esquema do D1, numerado (última: 0028) |
+| `migrations/` | Esquema do D1, numerado (última: 0029) |
 | `test/` | Testes (`*.test.mjs`), banco simulado (`d1-local.mjs`), servidor local (`servidor-local.mjs`) |
 | `scripts/gerar_seed.py`, `dados/` | Importação dos jogos de 2026 (não mexer sem pedido) |
 
@@ -47,7 +47,7 @@ Endereço: https://mvmf-app.rafawendling.workers.dev. Repositório **público**:
 - Segredos (`ADMIN_CELULARES`, `SEGREDO`) ficam em Settings > Variables and Secrets da Cloudflare; chaves VAPID na tabela `chaves`.
 
 ## Testar
-- `npm test` (Node 22+): 55 testes da API com banco simulado. Teste novo para cada regra nova.
+- `npm test` (Node 22+): 57 testes da API com banco simulado. Teste novo para cada regra nova.
 - `npm run local`: app em http://localhost:8787 com os dados de 2026 (admin: celular 51 99999-0000).
 
 ## Publicar e conferir

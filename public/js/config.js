@@ -30,6 +30,7 @@ const CFG_GRUPOS = [
     { k: "placar_assistencias", tipo: "tog", t: "Marcar assistências", d: "Depois de cada gol, o app pergunta quem deu o passe.", se: "modulo_placar", sub: true },
     { k: "placar_substituicao", tipo: "tog", t: "Substituições", d: "Ligado: cada time mostra quem está em campo e no banco, só quem está em campo recebe lances e o botão “Substituir” registra as trocas. Desligado: aparecem todos os relacionados e qualquer um pode receber lance.", se: "modulo_placar", sub: true },
     { k: "placar_defesas", tipo: "tog", t: "Marcar defesas difíceis", d: "Aparece a opção “Defesa difícil” ao tocar no jogador.", se: "modulo_placar", sub: true },
+    { k: "placar_tempo_min", tipo: "num", t: "Duração de cada tempo", d: "Quando o tempo chega nesse valor, o alarme toca nos celulares com o placar aberto e o relógio continua até alguém pausar. Dá para mudar em cada jogo antes de começar.", un: "min", min: 1, max: 90, passo: 1, se: "modulo_placar", sub: true },
     { k: "modulo_churrasco", tipo: "tog", t: "Churrasco pós-jogo", d: "Quem organiza marca o churrasco; todos respondem se vão, se bebem e quem levam. Gastos divididos (bebida só para quem bebe) ou valor fixo, com acerto direto ou pelo caixa do time." },
     { k: "modulo_financeiro", tipo: "tog", t: "Financeiro", d: "Mensalidades, caixa e Pix. Quem vê o quê é definido em Acessos › Perfis." },
   ] },

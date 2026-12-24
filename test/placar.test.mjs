@@ -115,3 +115,48 @@ test("placar: 1º e 2º tempo, substituição, desfazer e capitão preservado", 
   assert.equal(d.participacoes.find(p => p.jogo_id === jg.id && p.capitao).jogador_id, id("Rafael"));
   assert.equal(d.lances.filter(l => l.jogo_id === jg.id && l.tempo === 2).length, 1);
 });
+
+test("placar ao vivo: duração do tempo, alarme (mais tempo, pausar) e aviso push de fim de tempo", async () => {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "t", ASSETS: { fetch: () => new Response("") } };
+  const chamar = async (m, c, d, ck = "") => {
+    const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env, { waitUntil() {} });
+    const sc = r.headers.get("set-cookie"); return { status: r.status, corpo: await r.json().catch(() => null), cookie: sc ? sc.split(";")[0] : null };
+  };
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: livres.find(j => j.nome === "Rafael").id });
+  const adm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  const data = "2030-03-02", U = "/api/admin/placar/" + data, R = acao => chamar("POST", U + "/relogio", acao, adm);
+  await chamar("PUT", "/api/admin/jogos/" + data, { status: "escalado", azul: [{ nome: "Rafael" }], verde: [{ nome: "Yuri" }] }, adm);
+  let r = await chamar("GET", U, null, adm);
+  assert.equal(r.corpo.jogo.tempo_min, 20); assert.equal(r.corpo.jogo.aviso, 1200);
+  // duração só deste jogo
+  r = await R({ acao: "duracao", minutos: 15 });
+  assert.equal(r.corpo.jogo.tempo_min, 15); assert.equal(r.corpo.jogo.aviso, 900);
+  assert.equal((await R({ acao: "duracao", minutos: 0 })).status, 400);
+  await R({ acao: "iniciar" });
+  // simula 16 minutos rodando
+  const atras = s => new Date(Date.now() - s * 1000).toISOString();
+  await DB.prepare("UPDATE jogos SET vivo_inicio = ? WHERE data = ?").bind(atras(960), data).run();
+  r = await chamar("GET", U, null, adm);
+  assert.ok(r.corpo.jogo.segundos >= r.corpo.jogo.aviso, "alarme tocando");
+  // aviso push pelo cron (uma vez só)
+  await DB.prepare("UPDATE config SET valor = '1' WHERE chave = 'modulo_notificacoes'").run();
+  const cron = async () => { const p = []; await worker.scheduled({}, env, { waitUntil: x => p.push(x) }); await Promise.all(p); };
+  await cron(); await cron();
+  assert.equal((await DB.prepare("SELECT COUNT(*) n FROM notif_enviadas WHERE chave LIKE 'fim-tempo:%'").first()).n, 1);
+  // mais tempo: alarme volta em +5 min
+  r = await R({ acao: "mais_tempo" });
+  assert.ok(r.corpo.jogo.aviso >= 960 + 300 && r.corpo.jogo.aviso < 960 + 310);
+  // pausar depois do fim do tempo desliga o alarme deste tempo
+  await DB.prepare("UPDATE jogos SET vivo_inicio = ? WHERE data = ?").bind(atras(1300), data).run();
+  await cron();
+  r = await R({ acao: "pausar" });
+  assert.equal(r.corpo.jogo.aviso, -1);
+  await R({ acao: "iniciar" }); await cron();
+  assert.equal((await DB.prepare("SELECT COUNT(*) n FROM notif_enviadas WHERE chave LIKE 'fim-tempo:%'").first()).n, 2, "só o aviso do mais tempo");
+  // 2º tempo volta a ter alarme pela duração do jogo
+  await R({ acao: "fim_tempo" });
+  r = await R({ acao: "iniciar_2t" });
+  assert.equal(r.corpo.jogo.aviso, 900); assert.equal(r.corpo.jogo.etapa, "2T");
+});

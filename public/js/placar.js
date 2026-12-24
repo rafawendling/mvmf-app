@@ -1,5 +1,5 @@
 /* Placar ao vivo: quem organiza marca gols (e, se ligado, assistências e defesas difíceis) na hora; os outros acompanham */
-const PLV = { d: null, data: null, base: 0, rel: null, poll: null, sheet: null, segura: null };
+const PLV = { d: null, data: null, base: 0, rel: null, poll: null, sheet: null, audio: null, silencio: null, tela: null, telaErro: 0, desf: null, desfUrl: null };
 const placarLigado = () => Number(DADOS?.config?.modulo_placar ?? 1) === 1;
 const podeMarcar = () => temPerm("placar_vivo", "lancar_jogos");
 /* jogo com times publicados (o mais recente) */
@@ -21,10 +21,10 @@ async function renderPlacar() {
   PLV.data = podeMarcar() && esc ? esc.data : null;
   el.innerHTML = `<p class="note">Carregando…</p>`;
   await atualizarPlacar();
-  PLV.rel = setInterval(() => { const t = $("#pl-tempo"); if (t) t.textContent = mmss(segAgora()); if (!$("#placar")?.isConnected || !$("#t-placar").classList.contains("on")) pararPlacar(); }, 1000);
+  PLV.rel = setInterval(() => { if (!$("#placar")?.isConnected || !$("#t-placar").classList.contains("on")) return pararPlacar(); plTique(); }, 1000);
   PLV.poll = setInterval(() => { if (!PLV.sheet && document.visibilityState === "visible") atualizarPlacar(); }, PLV.data ? 6000 : 10000);
 }
-function pararPlacar() { clearInterval(PLV.rel); clearInterval(PLV.poll); }
+function pararPlacar() { clearInterval(PLV.rel); clearInterval(PLV.poll); plTelaAcesa(false); plDesfFechar(); }
 async function atualizarPlacar(resp) {
   try {
     PLV.d = resp || await API("GET", PLV.data ? "/api/admin/placar/" + PLV.data : "/api/placar");
@@ -68,13 +68,10 @@ function desenharPlacar() {
       <span>${rotulo[l.tipo]} · <b>${esc(l.nome)}</b>${l.tipo === "gol_contra" ? ` <i>(conta para o ${l.time === "Azul" ? "Verde" : "Azul"})</i>` : ""}${ast ? ` <i>assist. ${esc(ast.nome)}</i>` : ""}</span>
       ${gestao ? `<button class="x" onclick="plDesfazer(${l.id})" title="Desfazer">×</button>` : ""}</div>`;
   }).join("");
-  const dica = !D.opcoes.assistencias && !D.opcoes.defesas ? "Toque no jogador para marcar gol. Segure para gol contra." : "Toque no jogador para marcar o lance.";
+  const dica = "Toque no jogador para marcar o lance.";
   const parado = et === "INT" || et === "FIM";
-  const ctrl = gestao && !parado ? `<div><button onclick="plRelogio('${J.rodando ? "pausar" : "iniciar"}')">${J.rodando ? "⏸ Pausar" : J.segundos ? "▶ Continuar" : "▶ Iniciar"}</button>
-        <button onclick="plRelogio('zerar')" title="Zerar o cronômetro">↺</button></div>` : gestao ? "" : `<small>${parado ? "" : J.rodando ? "🔴 ao vivo" : "pausado"}</small>`;
-  const fim = !gestao ? "" : et === "1T" ? `<button class="btn pl-fimt" onclick="plEtapa('fim_tempo')">⏹ Encerrar 1º tempo</button>`
-    : et === "INT" ? `<button class="btn ok pl-fim" onclick="plEtapa('iniciar_2t')">▶ Começar 2º tempo</button><button class="btn sec pl-volta" onclick="plEtapa('voltar')">↩ Voltar ao 1º tempo</button>`
-    : et === "2T" ? `<button class="btn pl-fimt" onclick="plEtapa('fim_tempo')">⏹ Encerrar 2º tempo</button>`
+  const ctrl = gestao ? "" : `<small>${parado ? "" : J.rodando ? "🔴 ao vivo" : "pausado"}</small>`;
+  const fim = !gestao ? "" : et !== "FIM" ? plControles(J, et)
     : `<div class="card pl-conf"><h3>🏁 Encerrar o jogo?</h3>
         <div class="pl-res"><span class="az">${J.azul}</span>×<span class="vd">${J.verde}</span></div>
         <p class="note">1º tempo ${J.primeiro.azul} × ${J.primeiro.verde} · 2º tempo ${J.azul - J.primeiro.azul} × ${J.verde - J.primeiro.verde}${(D.substituicoes || []).length ? ` · ${D.substituicoes.length} substituiç${D.substituicoes.length === 1 ? "ão" : "ões"}` : ""}</p>
@@ -82,22 +79,16 @@ function desenharPlacar() {
         <button class="btn ok pl-fim" onclick="plEncerrar()">✅ Confirmar e lançar o jogo</button>
         <button class="btn sec pl-volta" onclick="plEtapa('voltar')">↩ Voltar ao 2º tempo</button></div>`;
   el.innerHTML = `<div class="pl-topo"><div class="pl-t az"><span>AZUL</span><b>${J.azul}</b></div>
-      <div class="pl-rel"><span class="pl-etapa ${et === "INT" ? "int" : et === "FIM" ? "fim" : ""}">${ROT_ETAPA[et]}</span><b id="pl-tempo">${mmss(segAgora())}</b>${ctrl}</div>
+      <div class="pl-rel"><span class="pl-etapa ${et === "INT" ? "int" : et === "FIM" ? "fim" : ""}">${ROT_ETAPA[et]}</span><span class="pl-dur-t">${parado ? "" : `tempo de ${J.tempo_min} min`}</span><b id="pl-tempo">${mmss(segAgora())}</b>${ctrl}</div>
       <div class="pl-t vd"><span>VERDE</span><b>${J.verde}</b></div></div>
     <p class="note">${gestao ? (parado ? (et === "INT" ? "Intervalo. Ainda dá para marcar um lance esquecido do 1º tempo." : "Fim do 2º tempo. Confira e confirme o jogo.") : dica) : `Jogo de ${dm(J.data)}. Atualiza sozinho.`}</p>
-    ${et === "FIM" && gestao ? fim : ""}
+    ${gestao ? fim : ""}<div id="pl-alarme"></div>
     <div class="pl-times"><div class="card pl-col az"><h3>Azul</h3>${lista("Azul")}</div><div class="card pl-col vd"><h3>Verde</h3>${lista("Verde")}</div></div>
     <div class="card"><h3>Lances</h3>${lances || `<p class="note">Nenhum lance ainda.</p>`}</div>
-    ${gestao ? `<div class="pl-bts"><button class="btn sec" onclick="plDesfazer()">↩ Desfazer último</button><button class="btn sec" onclick="plChegou()">➕ Jogador</button></div>
-      ${et === "FIM" ? "" : fim}` : ""}
+    ${gestao ? `<div class="pl-bts"><button class="btn sec" onclick="plChegou()">➕ Jogador</button><button class="btn sec" onclick="plMenu()">⋯ Mais opções</button></div>` : ""}
     <div id="pl-sheet"></div>`;
-  if (gestao) el.querySelectorAll(".pl-j[data-j]").forEach(b => {
-    const id = +b.dataset.j;
-    b.addEventListener("pointerdown", () => { PLV.segura = setTimeout(() => { PLV.segura = "feito"; plLance("gol_contra", id); }, 650); });
-    const sol = () => { if (PLV.segura !== "feito") clearTimeout(PLV.segura); };
-    b.addEventListener("pointerup", sol); b.addEventListener("pointerleave", sol);
-    b.addEventListener("click", () => { if (PLV.segura === "feito") { PLV.segura = null; return; } plToque(id); });
-  });
+  if (gestao) el.querySelectorAll(".pl-j[data-j]").forEach(b => b.addEventListener("click", () => plToque(+b.dataset.j)));
+  plTique();
 }
 async function plEtapa(acao) {
   const et = PLV.d.jogo.etapa;
@@ -119,7 +110,11 @@ function plSubSheet() {
     <div class="pl-dois"><button class="btn sec" onclick="plSheet('')">Cancelar</button><button class="btn ok" ${PSUB.sai && PSUB.entra ? "" : "disabled"} onclick="plConfSub()">Confirmar</button></div>`);
 }
 async function plConfSub() {
-  try { const r = await API("POST", `/api/admin/placar/${PLV.data}/substituicao`, { sai_id: PSUB.sai, entra_id: PSUB.entra }); plSheet(""); await atualizarPlacar(r); }
+  try {
+    const r = await API("POST", `/api/admin/placar/${PLV.data}/substituicao`, { sai_id: PSUB.sai, entra_id: PSUB.entra }); plSheet(""); await atualizarPlacar(r);
+    const s = r.substituicoes.reduce((m, x) => x.id > m.id ? x : m, { id: 0 });
+    if (s.id) plDesfBar(`🔁 Sai ${s.sai}, entra ${s.entra}`, `/api/admin/placar/${PLV.data}/substituicao/${s.id}`);
+  }
   catch (e) { alert(e.message); }
 }
 async function plDesfazerSub(id) {
@@ -131,7 +126,6 @@ function plSheet(html) {
 }
 function plToque(id) {
   const D = PLV.d, p = D.jogadores.find(x => x.id === id);
-  if (!D.opcoes.assistencias && !D.opcoes.defesas) return plLance("gol", id);
   plSheet(`<small>${tempoMin({ tempo: D.jogo.etapa === "2T" ? 2 : 1, minuto: Math.floor(segAgora() / 60) + 1 })} · ${p.time.toUpperCase()}</small><h3>${esc(p.nome)}</h3>
     <button class="btn pl-gol" onclick="plLance('gol', ${id})">⚽ Gol</button>
     <div class="pl-dois">${D.opcoes.assistencias ? `<button class="btn sec" onclick="plSoAssist(${id})">🅰️ Assistência</button>` : ""}
@@ -150,6 +144,9 @@ async function plLance(tipo, id, ref) {
     const r = await API("POST", `/api/admin/placar/${PLV.data}/lance`, { tipo, jogador_id: id, ref_id: ref || null });
     plSheet(""); await atualizarPlacar(r);
     if (navigator.vibrate) navigator.vibrate(tipo === "gol" ? 60 : 30);
+    const novo = r.lances.reduce((m, l) => l.id > m.id ? l : m, { id: 0 });
+    const ROT = { gol: "⚽ Gol de", gol_contra: "↩️ Gol contra de", assistencia: "🅰️ Assistência de", defesa: "🧤 Defesa difícil de" };
+    if (novo.id) plDesfBar(`${ROT[tipo]} ${novo.nome}`, `/api/admin/placar/${PLV.data}/lance/${novo.id}`);
     if (tipo === "gol" && r.opcoes.assistencias) {
       const p = r.jogadores.find(x => x.id === id), gol = r.lances[r.lances.length - 1];
       const colegas = r.jogadores.filter(x => x.time === p.time && x.id !== id && (!r.opcoes.substituicao || x.em_campo)).sort((a, b) => a.goleiro - b.goleiro || porPosicao(a, b));
@@ -184,4 +181,93 @@ async function plEncerrar() {
     await iniciarEstatisticas();
     abrirAba("jogos");
   } catch (e) { alert(e.message); }
+}
+
+/* ---- cronômetro: um botão principal que segue o jogo ---- */
+function plControles(J, et) {
+  const n = et === "2T" ? "2º" : "1º";
+  const mais = `<button class="pl-mais" onclick="plMenu()" aria-label="Mais opções">⋯</button>`;
+  if (et === "INT") return `<div class="pl-ctrl"><button class="btn ok" onclick="plEtapa('iniciar_2t')">▶ Iniciar 2º tempo</button>${mais}</div>`;
+  if (J.rodando) return `<div class="pl-ctrl"><button class="btn pl-pausa" onclick="plRelogio('pausar')">⏸ Pausar</button>${mais}</div>`;
+  if (!J.segundos && et === "1T") {
+    const ops = [...new Set([5, 10, 15, 20, 25, 30, 35, 40, 45, J.tempo_min])].sort((a, b) => a - b);
+    return `<label class="pl-dur">Cada tempo <select onchange="plDuracao(this.value)">${ops.map(m => `<option value="${m}" ${m === J.tempo_min ? "selected" : ""}>${m} min</option>`).join("")}</select></label>
+      <div class="pl-ctrl"><button class="btn ok" onclick="plRelogio('iniciar')">▶ Iniciar 1º tempo</button>${mais}</div>`;
+  }
+  return `<div class="pl-ctrl"><button class="btn ok" onclick="plRelogio('iniciar')">▶ ${J.segundos ? "Continuar" : "Iniciar"}</button>${mais}</div>
+    <button class="btn pl-fimt" onclick="plEtapa('fim_tempo')">${et === "2T" ? "🏁 Encerrar jogo" : `⏹ Encerrar ${n} tempo`}</button>`;
+}
+function plMenu() {
+  const J = PLV.d.jogo, et = J.etapa;
+  plSheet(`<h3>Mais opções</h3>
+    ${et === "1T" || et === "2T" ? `<button class="btn sec pl-op-m" onclick="plDuracao()">⏱ Duração do tempo (${J.tempo_min} min)</button>
+      <button class="btn sec pl-op-m" onclick="plSheet('');plRelogio('zerar')">↺ Zerar o relógio</button>` : ""}
+    ${et === "INT" ? `<button class="btn sec pl-op-m" onclick="plSheet('');plEtapa('voltar')">↩ Voltar ao 1º tempo</button>` : ""}
+    <button class="btn sec pl-op-m" onclick="plSheet('');plDesfazer()">↩ Desfazer o último lance</button>
+    <button class="btn sec pl-op-m" onclick="plSheet('')">Fechar</button>`);
+}
+async function plDuracao(v) {
+  if (v == null) { v = prompt("Duração de cada tempo neste jogo (minutos):", PLV.d.jogo.tempo_min); if (v == null) return; plSheet(""); }
+  try { await atualizarPlacar(await API("POST", `/api/admin/placar/${PLV.data}/relogio`, { acao: "duracao", minutos: +v })); } catch (e) { alert(e.message); }
+}
+async function plMaisTempo() {
+  try { await atualizarPlacar(await API("POST", `/api/admin/placar/${PLV.data}/relogio`, { acao: "mais_tempo" })); } catch (e) { alert(e.message); }
+}
+/* ---- a cada segundo: relógio, alarme de fim de tempo e tela acesa ---- */
+function plTique() {
+  const t = $("#pl-tempo"); if (t) t.textContent = mmss(segAgora());
+  const J = PLV.d?.jogo, gestao = !!PLV.d?.gestao;
+  const emJogo = !!J && J.status === "escalado" && (J.etapa === "1T" || J.etapa === "2T");
+  const chave = J ? `${J.id}:${J.etapa}:${J.aviso}` : "";
+  const tocando = emJogo && J.rodando && J.aviso >= 0 && segAgora() >= J.aviso;
+  const soando = tocando && PLV.silencio !== chave;
+  const box = $("#pl-alarme");
+  if (box && box.dataset.e !== `${tocando}:${soando}:${chave}`) {
+    box.dataset.e = `${tocando}:${soando}:${chave}`;
+    box.innerHTML = !tocando ? "" : `<div class="pl-alarme ${soando ? "on" : ""}"><b>⏰ Fim do ${J.etapa === "2T" ? "2º" : "1º"} tempo!</b>
+      <span>${J.aviso > J.tempo_min * 60 ? "Acabou o tempo extra." : `Passou de ${J.tempo_min} min.`} O relógio continua até alguém pausar.</span>
+      <div class="pl-dois">${gestao ? `<button class="btn" onclick="plRelogio('pausar')">⏸ Pausar</button><button class="btn sec" onclick="plMaisTempo()">+5 min</button>`
+        : soando ? `<button class="btn sec" onclick="PLV.silencio='${chave}';plTique()">🔕 Silenciar</button>` : `<span class="note">Silenciado neste celular.</span>`}</div></div>`;
+  }
+  if (soando) plBip();
+  plTelaAcesa(!!J && J.ativo && J.status === "escalado" && J.etapa !== "FIM");
+}
+/* som: o navegador só libera depois de um toque na tela */
+function plAudio() {
+  if (!$("#t-placar")?.classList.contains("on")) return;
+  try { PLV.audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (PLV.audio.state === "suspended") PLV.audio.resume(); } catch (e) {}
+}
+document.addEventListener("pointerdown", plAudio, { passive: true });
+function plBip() {
+  const a = PLV.audio;
+  if (a && a.state === "running") [0, 0.35].forEach(d => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = "square"; o.frequency.value = 880; g.gain.value = 0.2;
+    o.connect(g).connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.2);
+  });
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+/* mantém a tela acesa durante o jogo (o navegador solta sozinho ao sair do app; pede de novo ao voltar) */
+async function plTelaAcesa(quer) {
+  if (!("wakeLock" in navigator)) return;
+  if (quer && !PLV.tela && document.visibilityState === "visible" && Date.now() - PLV.telaErro > 30000) {
+    PLV.tela = "pedindo";
+    try { const w = await navigator.wakeLock.request("screen"); PLV.tela = w; w.addEventListener("release", () => { if (PLV.tela === w) PLV.tela = null; }); }
+    catch (e) { PLV.tela = null; PLV.telaErro = Date.now(); }
+  } else if (!quer && PLV.tela && PLV.tela !== "pedindo") { const w = PLV.tela; PLV.tela = null; w.release().catch(() => {}); }
+}
+/* ---- barra "Desfazer" por 5 segundos depois de cada lance ---- */
+function plDesfBar(texto, url) {
+  clearTimeout(PLV.desf);
+  let b = $("#pl-desf");
+  if (!b) { b = document.createElement("div"); b.id = "pl-desf"; document.body.appendChild(b); }
+  b.innerHTML = `<span>${esc(texto)}</span><button onclick="plDesfAgora()">↩ Desfazer</button>`;
+  b.className = "on"; PLV.desfUrl = url;
+  PLV.desf = setTimeout(plDesfFechar, 5000);
+}
+function plDesfFechar() { clearTimeout(PLV.desf); const b = $("#pl-desf"); if (b) b.className = ""; PLV.desfUrl = null; }
+async function plDesfAgora() {
+  const u = PLV.desfUrl; plDesfFechar();
+  if (!u) return;
+  try { await atualizarPlacar(await API("DELETE", u)); } catch (e) { alert(e.message); }
 }

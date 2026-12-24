@@ -122,7 +122,17 @@ Placar ao vivo (`modulo_placar`, `public/js/placar.js`, rotas `/api/admin/placar
 só em jogo com times publicados (`escalado`). Cada lance (`lances`: gol, gol_contra, assistencia com `ref_id` do gol, defesa)
 soma direto em `participacoes` (gols, gols_contra, assistencias, defesas); desfazer subtrai (e leva a assistência junto).
 Cronômetro em `jogos.vivo_inicio`/`vivo_acumulado`; `vivo_ativo` = já começou (aparece "Ao vivo" para todos).
-Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; só gols = um toque marca, segurar = gol contra.
+Cronômetro com um botão principal (`plControles`): Iniciar 1º tempo → Pausar/Continuar; pausado aparece "Encerrar 1º tempo"
+(no 2º, "Encerrar jogo"); no intervalo, "Iniciar 2º tempo". Menu "⋯": duração do tempo, zerar relógio, voltar ao 1º tempo, desfazer último.
+Duração de cada tempo: `config.placar_tempo_min` (padrão 20), trocável no jogo antes de iniciar (`jogos.vivo_tempo_min`, ação `duracao`).
+Alarme: `jogos.vivo_aviso` = segundo do tempo em que toca (nulo = duração; -1 = desligado). Ao chegar, toca e pisca em todos com o placar
+aberto e o relógio segue. Admin: "Pausar" (pausar depois do fim põe -1) ou "+5 min" (ação `mais_tempo`); quem só acompanha tem "Silenciar"
+(só no próprio celular). Iniciar 2º tempo e zerar voltam o alarme para a duração; "voltar" de etapa desliga. Reserva: o cron manda push
+`fim_tempo` (padrão desligado nas preferências) uma vez por tempo/aviso (`notif_enviadas`). Som via Web Audio, liberado após um toque na tela.
+Tela acesa (Wake Lock) em todos com o placar aberto enquanto o jogo está em andamento (até o FIM).
+Lances: tocar no jogador sempre abre o painel (Gol / Gol contra / Cancelar, mais assistência e defesa se ligadas). Depois de qualquer
+lance ou substituição aparece a barra "Desfazer" por 5 s no topo.
+Assistências/defesas ligam em `placar_assistencias`/`placar_defesas`; o toque no jogador sempre abre o painel (sem "segurar").
 Tempos (`jogos.vivo_etapa`: 1T → INT → 2T → FIM): "Encerrar 1º tempo" (guarda `vivo_seg1`), "Começar 2º tempo" (relógio zera),
 "Encerrar 2º tempo" e só então "Confirmar e lançar o jogo" (finaliza e abre a votação); "Voltar" desfaz a etapa. Lances têm `tempo` (1/2).
 Substituição (`placar_substituicao`, desligada por padrão): `participacoes.em_campo` (nulo = titular/goleiro) e tabela
