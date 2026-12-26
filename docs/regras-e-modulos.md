@@ -143,6 +143,7 @@ aberto e o relógio segue. Admin: "Pausar" (pausar depois do fim põe -1) ou "+5
 `fim_tempo` uma vez por tempo/aviso (`notif_enviadas`); vem ligado para quem marca o placar (`PERM_MARCAR`) e desligado para os outros.
 Som via Web Audio: o iPhone só libera em `touchend`/`click` (nunca `pointerdown`) e o interrompe ao bloquear a tela, então todo toque e a
 volta ao app religam (`plAudio`). Durante o bip, `navigator.audioSession` = "playback" (toca no silencioso, iOS 17+). Botão "Testar som" antes do 1º tempo.
+Nomes dos jogadores na cor do time com letra branca (goleiro em tom mais escuro; banco em branco).
 Tela acesa (Wake Lock) em todos com o placar aberto enquanto o jogo está em andamento (até o FIM).
 Lances: tocar no jogador sempre abre o painel (Gol / Gol contra / Cancelar, mais assistência e defesa se ligadas). Depois de qualquer
 lance ou substituição aparece a barra "Desfazer" por 5 s no topo.

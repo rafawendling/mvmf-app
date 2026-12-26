@@ -697,6 +697,10 @@ label.btn{display:inline-block;cursor:pointer}
 .pl-etapa.int{background:#f08a24;color:#fff}.pl-etapa.fim{background:#c0392b;color:#fff}
 .pl-sec{font-size:10px;font-weight:900;letter-spacing:1px;color:var(--muted,#6b7280);margin:8px 2px 2px}
 .pl-j.banco{background:#fff;border:1px dashed #c9ced8;color:#6b7280}
+/* jogadores na cor do time (goleiro em tom mais escuro); quem está no banco segue branco */
+.pl-col.az .pl-j:not(.banco){background:var(--azul);color:#fff;font-weight:600}.pl-col.az .pl-j.gl:not(.banco){background:#1f4f86}
+.pl-col.vd .pl-j:not(.banco){background:#357a31;color:#fff;font-weight:600}.pl-col.vd .pl-j.gl:not(.banco){background:#245a21}
+.pl-j:active:not(:disabled){filter:brightness(.88)}
 .pl-sub{display:block;width:100%;border:0;border-radius:10px;padding:9px;font:inherit;font-size:13px;font-weight:800;background:#fff3e6;color:#b45f06;margin-top:6px;cursor:pointer}
 .pl-int{text-align:center;color:#6b7280;font-weight:800;font-size:11px;letter-spacing:1px;padding:8px 0;border-bottom:1px solid #eef0f3}
 .pl-fimt{width:100%;margin:0 0 10px;padding:14px;background:#f08a24;color:#fff}
