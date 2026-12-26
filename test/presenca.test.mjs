@@ -96,3 +96,53 @@ test("presença pela API: confirmar, desistir, organizador marca e o sorteio rec
   r = await chamar("PUT", "/api/presenca", { data, vai: true }, adm);
   assert.equal(r.status, 400);
 });
+
+test("dia sem jogo: pula para o seguinte, bloqueia a lista, avisa só se pedir e desfaz", async () => {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "t", ASSETS: { fetch: () => new Response("") } };
+  const chamar = async (m, c, d, ck = "") => {
+    const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env, { waitUntil() {} });
+    const sc = r.headers.get("set-cookie"), txt = await r.text(); let corpo = txt; try { corpo = JSON.parse(txt); } catch (e) {}
+    return { status: r.status, corpo, cookie: sc ? sc.split(";")[0] : null };
+  };
+  const livres = (await chamar("POST", "/api/auth/celular", { celular: "51999990000" })).corpo.jogadores, eu = livres.find(j => j.nome === "Rafael").id;
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: eu });
+  const adm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  const mais = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+  const ver = async () => (await chamar("GET", "/api/presenca", null, adm)).corpo;
+  const d1 = (await ver()).lista.data, d2 = mais(d1, 7), d3 = mais(d1, 14);
+  await chamar("PUT", "/api/admin/presenca/" + d1, { jogador_id: eu, vai: true }, adm);
+  assert.equal((await chamar("PUT", "/api/admin/sem-jogo/" + d1, {})).status, 401);
+  assert.equal((await chamar("PUT", "/api/admin/sem-jogo/" + mais(d1, 1), {}, adm)).status, 400, "só no dia do jogo");
+  assert.equal((await chamar("PUT", "/api/admin/sem-jogo/2020-01-04", {}, adm)).status, 400, "não vale no passado");
+  // times publicados: pede confirmação e somem dos dados públicos
+  await chamar("PUT", "/api/admin/jogos/" + d1, { status: "escalado", azul: [{ nome: "Rafael" }], verde: [{ nome: "Yuri" }] }, adm);
+  assert.ok((await chamar("PUT", "/api/admin/sem-jogo/" + d1, {}, adm)).corpo.confirmar);
+  assert.equal((await ver()).lista.data, d1);
+  await DB.prepare("UPDATE config SET valor = '1' WHERE chave = 'modulo_notificacoes'").run();
+  await DB.prepare("INSERT INTO push_inscricoes (jogador_id, endpoint, p256dh, auth, criado_em) VALUES (?, 'https://push.exemplo/1', 'x', 'x', '2030-01-01')").bind(eu).run();
+  const r = await chamar("PUT", "/api/admin/sem-jogo/" + d1, { motivo: "Ano Novo", confirmar: true }, adm);
+  assert.equal(r.corpo.aparelhos, 0, "sem avisar, ninguém recebe");
+  let v = await ver();
+  assert.equal(v.lista.data, d2); assert.deepEqual(v.sem_jogo, [{ data: d1, motivo: "Ano Novo" }]);
+  const temJogo = async () => (await chamar("GET", "/api/publico/dados", null, adm)).corpo.jogos.some(j => j.data === d1);
+  assert.equal(await temJogo(), false);
+  // a lista desse dia não aceita mais nada
+  assert.equal((await chamar("PUT", "/api/presenca", { data: d1, vai: true }, adm)).status, 409);
+  assert.equal((await chamar("PUT", "/api/admin/listas/" + d1, { abrirAgora: true }, adm)).status, 409);
+  // dois seguidos, com aviso; o calendário começa no jogo seguinte e pula os marcados
+  assert.equal((await chamar("PUT", "/api/admin/sem-jogo/" + d2, { avisar: true }, adm)).corpo.aparelhos, 1);
+  assert.equal((await ver()).lista.data, d3);
+  await chamar("PUT", "/api/admin/sem-jogo/" + mais(d3, 7), {}, adm);
+  assert.match((await chamar("GET", "/api/agenda.ics", null, adm)).corpo, new RegExp("EXDATE:" + mais(d3, 7).replace(/-/g, "")));
+  // desfazer devolve o dia com a confirmação guardada
+  await chamar("DELETE", "/api/admin/sem-jogo/" + d1, null, adm);
+  v = await ver();
+  assert.equal(v.lista.data, d1); assert.equal(v.eu.vai, true); assert.equal(await temJogo(), true);
+  // publicar os times num dia marcado tira a marca
+  await chamar("PUT", "/api/admin/jogos/" + d2, { status: "escalado", azul: [{ nome: "Rafael" }], verde: [{ nome: "Yuri" }] }, adm);
+  assert.equal((await ver()).sem_jogo.some(x => x.data === d2), false);
+  // jogo finalizado não pode virar dia sem jogo
+  await chamar("PUT", "/api/admin/jogos/" + d2, { status: "finalizado", azul: [{ nome: "Rafael" }], verde: [{ nome: "Yuri" }] }, adm);
+  assert.equal((await chamar("PUT", "/api/admin/sem-jogo/" + d2, { confirmar: true }, adm)).status, 409);
+});

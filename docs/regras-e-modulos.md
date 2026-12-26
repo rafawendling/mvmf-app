@@ -80,6 +80,10 @@ Presença pelo app (`modulo_presenca`): tabelas `presencas` e `listas_presenca` 
 `jogo_dia`/`jogo_hora`/`jogo_duracao` no fuso `fuso_horas`; prazos em dias antes do jogo (`presenca_*`); ordem: fixos que
 confirmaram dentro da prioridade, depois por hora; o que passa das vagas vai para a fila (`montarLista`). O sorteio recebe a lista em `B.lista`.
 Próximo jogo = `dataDoProximoJogo` (index.js): o sábado cujo jogo ainda não terminou (`proximaDataJogo`), mas se o jogo desse dia já foi lançado como `finalizado` vale o sábado seguinte (some a faixa de confirmação da tela inicial assim que o jogo é publicado; com a lista ainda não aberta, o topo da tela inicial fica sem faixa até ela abrir). Vale também para previsão e agenda.
+Dias sem jogo (`dias_sem_jogo`, rotas `/api/admin/sem-jogo/:data`, permissão `presenca_gerenciar`): `dataDoProximoJogo` pula essas datas (lista,
+lembretes, previsão, agenda com EXDATE e sorteio vão para o jogo seguinte). Só no dia da semana do jogo, de hoje em diante; não vale para jogo
+finalizado ou com placar iniciado; times já publicados pedem confirmação e somem dos dados públicos. Aviso a todos é opcional e vem desligado.
+As confirmações ficam guardadas para o "Desfazer"; publicar times ou lançar resultado no dia tira a marca. Os jogadores veem `faixaSemJogo`.
 Tela inicial: bloco "Você vai?" acima de tudo (`#topo-pres`, `topoPresenca`, só na tela inicial) vira faixa depois de responder.
 A tela do jogador é simples (sem horários, "não vão" e "faltam responder" — o servidor só manda isso para `presenca_gerenciar`).
 Quem organiza usa a aba `lista` (`renderListaOrg`): abrir/fechar agora (`abrirAgora`/`fecharAgora`), faltam responder

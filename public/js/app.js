@@ -784,7 +784,7 @@ async function admLog(c) {
     if (a === "jogo") return b === "excluiu" ? `excluiu o jogo de ${dt(c1)}` : `${b === "lancou" ? "lançou" : "alterou"} ${c1 === "escalado" ? "a escalação" : "o resultado"} de ${dt(d1)}`;
     if (a === "placar") return `encerrou o jogo de ${dt(c1)} pelo placar`;
     if (a === "churrasco") return b === "marcou" ? `marcou o churrasco de ${dt(c1)}` : `fechou a conta do churrasco de ${dt(c1)}`;
-    return { "aviso": "enviou um aviso ao grupo", "lembrete-lista": "lembrou quem não respondeu a lista", "fin": { pix: "mudou o Pix", inicio: "salvou a situação inicial do financeiro", cancelou: "cancelou um lançamento" }[b],
+    return { "aviso": "enviou um aviso ao grupo", "lembrete-lista": "lembrou quem não respondeu a lista", "sem-jogo": b === "desfez" ? `voltou a ter jogo em ${dt(c1)}` : `marcou que não tem jogo em ${dt(c1)}`, "fin": { pix: "mudou o Pix", inicio: "salvou a situação inicial do financeiro", cancelou: "cancelou um lançamento" }[b],
       "foto-jogo": "enviou a foto de um jogo", "foto-jogo-excluida": "removeu a foto de um jogo" }[a] || esc(ev);
   };
   c.innerHTML = `<div class="card"><div class="tbl"><table class="lista-adm"><thead><tr><th>Quando</th><th>Jogador</th><th>Evento</th></tr></thead><tbody>

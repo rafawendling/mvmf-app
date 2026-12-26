@@ -140,7 +140,7 @@ async function criarSessao(env, jogadorId) {
 const PERM_ADMIN = {
   acessos: ["acessos"], perfis: ["acessos"], log: ["acessos"],
   jogadores: ["jogadores"], notas: ["jogadores"], fotos: ["jogadores"],
-  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], local: ["config"], placar: ["placar_vivo", "lancar_jogos"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"],
+  jogos: ["lancar_jogos"], sorteio: ["sorteio"], avisos: ["avisos"], fin: ["fin_lancar"], local: ["config"], placar: ["placar_vivo", "lancar_jogos"], presenca: ["presenca_gerenciar"], listas: ["presenca_gerenciar"], "sem-jogo": ["presenca_gerenciar"],
   config: ["config"], regras: ["config"],
   votacoes: ["votacoes"], ciclos: ["votacoes"],
 };
@@ -231,6 +231,8 @@ async function rotear(req, env, url) {
     if (rec === "presenca" && m === "PUT" && id) return adminMarcarPresenca(env, adm, id, await corpo(req));
     if (rec === "listas" && m === "PUT" && id) return adminSalvarLista(env, id, await corpo(req));
     if (rec === "listas" && m === "POST" && id && acao === "lembrar") return adminLembrarLista(env, adm, id);
+    if (rec === "sem-jogo" && m === "PUT" && id) return adminMarcarSemJogo(env, adm, id, await corpo(req));
+    if (rec === "sem-jogo" && m === "DELETE" && id) return adminDesfazerSemJogo(env, adm, id);
     if (rec === "perfis" && m === "GET") return adminListarPerfis(env);
     if (rec === "perfis" && m === "POST" && !id) return adminSalvarPerfil(env, adm, null, await corpo(req));
     if (rec === "perfis" && m === "PUT" && id) return adminSalvarPerfil(env, adm, +id, await corpo(req));
@@ -273,7 +275,8 @@ async function dadosPublicos(req, env) {
   if (u ? !pode(u, "estatisticas") : !(await permsVisitante(env)).has("estatisticas")) falha(u ? 403 : 401, "Entre no app para ver as estatísticas.");
   const [jog, jogos, part, cfg, votos, lances, vivo, fotosJogo] = await env.DB.batch([
     env.DB.prepare("SELECT id, nome, tipo, pos_principal, pos_secundaria, joga_no_gol, foto, ativo FROM jogadores ORDER BY nome"),
-    env.DB.prepare("SELECT id, data, status, obs FROM jogos ORDER BY data"),
+    env.DB.prepare(// times publicados de um dia que ficou sem jogo não aparecem
+      "SELECT id, data, status, obs FROM jogos WHERE NOT (status = 'escalado' AND data IN (SELECT data FROM dias_sem_jogo)) ORDER BY data"),
     env.DB.prepare("SELECT jogo_id, jogador_id, time, goleiro, titular, capitao, camisa, gols, gols_contra, advertencia, ordem, assistencias, defesas FROM participacoes"),
     env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('min_presenca','votos_min','descartar_extremos','descartar_extremos_min','cards_publicos','modulo_destaques','modulo_recordes','modulo_placar','modulo_churrasco')"),
     env.DB.prepare("SELECT v.jogo_id, v.avaliado_id, v.nota FROM votos v JOIN jogos j ON j.id = v.jogo_id WHERE j.votacao_ate IS NOT NULL AND j.votacao_ate <= ?").bind(agora()),
@@ -450,11 +453,44 @@ export function proximaDataJogo(cfg, agoraMs = Date.now()) {
   if (fim <= agoraMs) iso = new Date(alvo.getTime() + 7 * 86400000).toISOString().slice(0, 10);
   return iso;
 }
-/* próximo jogo: se o jogo desse dia já foi lançado (finalizado), vale o da semana seguinte, sem esperar a duração passar */
+/* próximo jogo: pula o dia já lançado (finalizado), sem esperar a duração passar, e os dias marcados como sem jogo */
 export async function dataDoProximoJogo(env, cfg, agoraMs = Date.now()) {
-  const iso = proximaDataJogo(cfg, agoraMs);
-  const j = await env.DB.prepare("SELECT 1 AS x FROM jogos WHERE data = ? AND status = 'finalizado'").bind(iso).first();
-  return j ? new Date(Date.parse(iso + "T00:00:00Z") + 7 * 86400000).toISOString().slice(0, 10) : iso;
+  let iso = proximaDataJogo(cfg, agoraMs);
+  const r = await env.DB.prepare("SELECT data FROM jogos WHERE data = ?1 AND status = 'finalizado' UNION SELECT data FROM dias_sem_jogo WHERE data >= ?1").bind(iso).all();
+  const pular = new Set(r.results.map(x => x.data));
+  while (pular.has(iso)) iso = new Date(Date.parse(iso + "T00:00:00Z") + 7 * 86400000).toISOString().slice(0, 10);
+  return iso;
+}
+const hojeLocal = cfg => new Date(Date.now() + num(cfg.fuso_horas, -3) * 3600000).toISOString().slice(0, 10);
+const exigirDiaComJogo = async (env, data) => {
+  if (await env.DB.prepare("SELECT 1 FROM dias_sem_jogo WHERE data = ?").bind(data).first()) falha(409, `Não vai ter jogo em ${dataCurta(data)}.`);
+};
+/* marca um dia sem jogo; com os times já publicados, só depois de confirmar */
+async function adminMarcarSemJogo(env, adm, data, b) {
+  dataValida(data);
+  const cfg = await lerConfigTexto(env), dia = num(cfg.jogo_dia, 6);
+  if (data < hojeLocal(cfg)) falha(400, "Essa data já passou.");
+  if (new Date(data + "T00:00:00Z").getUTCDay() !== dia) falha(400, `Escolha ${["um domingo", "uma segunda", "uma terça", "uma quarta", "uma quinta", "uma sexta", "um sábado"][dia]}, que é o dia do jogo.`);
+  const g = await env.DB.prepare("SELECT status, vivo_ativo FROM jogos WHERE data = ?").bind(data).first();
+  if (g?.status === "finalizado") falha(409, "O jogo desse dia já foi lançado.");
+  if (g?.vivo_ativo) falha(409, "O placar desse jogo já começou.");
+  if (g && !b.confirmar) return json({ ok: false, confirmar: `Os times de ${dataCurta(data)} já foram publicados. Marcar como sem jogo mesmo assim? Os times deixam de aparecer.` });
+  const motivo = String(b.motivo || "").trim().slice(0, 60) || null;
+  await env.DB.prepare(`INSERT INTO dias_sem_jogo (data, motivo, por_id, criado_em) VALUES (?1, ?2, ?3, ?4)
+    ON CONFLICT(data) DO UPDATE SET motivo = ?2, por_id = ?3`).bind(data, motivo, adm.id, agora()).run();
+  await logar(env, adm.id, "sem-jogo:marcou:" + data);
+  let aparelhos = 0;
+  if (b.avisar === true) {
+    const prox = await dataDoProximoJogo(env, cfg);
+    aparelhos = await notificar(env, null, "avisos", { titulo: `🚫 Sem jogo em ${dataCurta(data)}`, corpo: `${motivo ? motivo + ". " : ""}Próximo jogo: ${dataCurta(prox)}.`, url: "/#presenca" });
+  }
+  return json({ ok: true, aparelhos });
+}
+async function adminDesfazerSemJogo(env, adm, data) {
+  dataValida(data);
+  const r = await env.DB.prepare("DELETE FROM dias_sem_jogo WHERE data = ?").bind(data).run();
+  if (r.meta.changes) await logar(env, adm.id, "sem-jogo:desfez:" + data);
+  return json({ ok: true });
 }
 function regrasDaLista(cfg, data, linha) {
   const fuso = num(cfg.fuso_horas, -3), L = linha || {};
@@ -504,12 +540,15 @@ async function verPresenca(env, u, data) {
   const minha = pres.find(x => x.jogador_id === u.id);
   const eu = await env.DB.prepare("SELECT pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(u.id).first();
   const pos = lista => lista.findIndex(x => x.id === u.id) + 1;
+  const sem = (await env.DB.prepare("SELECT data, motivo FROM dias_sem_jogo WHERE data >= ? ORDER BY data").bind(hojeLocal(cfg)).all()).results;
   return json({
     modulo: num(cfg.modulo_presenca, 1) === 1, gerenciar: pode(u, "presenca_gerenciar"),
     lista: { ...R, situacao: situacaoLista(R), hora: cfg.jogo_hora || "08:00", duracao: num(cfg.jogo_duracao, 2) },
     eu: { vai: minha ? !!minha.vai : null, no_gol: !!minha?.no_gol, podeGol: eu?.pos_principal === "Goleiro" || !!eu?.joga_no_gol,
       goleiroPadrao: eu?.pos_principal === "Goleiro",
       posicao: pos(L.linha) || pos(L.goleiros) || 0, fila: pos(L.fila) || pos(L.filaGol) || 0 },
+    // quem organiza vê todos os dias marcados; os outros, só os que vêm antes do próximo jogo
+    sem_jogo: pode(u, "presenca_gerenciar") ? sem : sem.filter(x => x.data < R.data),
     ...L,
     // quem não vai e quem não respondeu: só para quem organiza (a tela do jogador fica simples)
     naoVao: pode(u, "presenca_gerenciar") ? L.naoVao : [],
@@ -529,6 +568,7 @@ async function confirmarPresenca(env, u, b) {
   if (!pode(u, "presenca_confirmar")) falha(403, "Seu perfil não confirma presença.");
   const { cfg, R } = await dadosLista(env, b.data || null);
   if (num(cfg.modulo_presenca, 1) !== 1) falha(400, "A presença pelo app está desligada.");
+  await exigirDiaComJogo(env, R.data);
   const sit = situacaoLista(R);
   if (sit === "nao_aberta") falha(400, "A lista deste jogo ainda não abriu.");
   if (sit === "encerrada") falha(400, "Este jogo já começou.");
@@ -542,12 +582,14 @@ async function adminMarcarPresenca(env, adm, data, b) {
   dataValida(data);
   const j = await env.DB.prepare("SELECT id, pos_principal, joga_no_gol FROM jogadores WHERE id = ?").bind(+b.jogador_id).first();
   if (!j) falha(404, "Jogador não encontrado.");
+  await exigirDiaComJogo(env, data);
   await comAvisoDaFila(env, data, j.id, () => gravarPresenca(env, data, j.id, b.vai === null || b.vai === undefined ? null : !!b.vai, !!b.no_gol, adm.id));
   return verPresenca(env, adm, data);
 }
 /* lembrete manual: notificação para os fixos que ainda não responderam a lista */
 async function adminLembrarLista(env, adm, data) {
   const { R, semResposta } = await dadosLista(env, data);
+  await exigirDiaComJogo(env, R.data);
   if (situacaoLista(R) !== "aberta") falha(409, "A lista não está aberta.");
   if (!semResposta.length) return json({ ok: true, pessoas: 0, aparelhos: 0, semApp: [] });
   const ids = semResposta.map(x => x.id);
@@ -572,6 +614,7 @@ async function adminSalvarLista(env, data, b) {
     const linha = await env.DB.prepare("SELECT * FROM listas_presenca WHERE data = ?").bind(data).first();
     const R = regrasDaLista(cfg, data, linha), padrao = regrasDaLista(cfg, data, null);
     if (t >= R.inicio) falha(400, "Este jogo já começou.");
+    await exigirDiaComJogo(env, data);
     const abre = R.abre_em && R.abre_em <= t ? R.abre_em : t;
     const fecha = R.fecha_em > t ? linha?.fecha_em ?? null : padrao.fecha_em > t ? null : R.inicio;
     await env.DB.prepare("INSERT INTO listas_presenca (data, abre_em, fecha_em) VALUES (?1, ?2, ?3) ON CONFLICT(data) DO UPDATE SET abre_em = ?2, fecha_em = ?3").bind(data, abre, fecha).run();
@@ -1012,11 +1055,13 @@ async function agendaIcs(env) {
   const data = await dataDoProximoJogo(env, cfg), fuso = num(cfg.fuso_horas, -3);
   const ini = new Date(instanteLocal(data, 0, cfg.jogo_hora || "08:00", fuso)), fim = new Date(ini.getTime() + num(cfg.jogo_duracao, 2) * 3600000);
   const f = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const sem = (await env.DB.prepare("SELECT data FROM dias_sem_jogo WHERE data > ? ORDER BY data").bind(data).all()).results;
   const dias = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
   const txt = t => String(t).replace(/[\\;,]/g, m => "\\" + m).replace(/\n/g, "\\n");
   const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MVMF//Futebol//PT", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
     `UID:mvmf-jogo-semanal@mvmf`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(ini)}`, `DTEND:${f(fim)}`,
     `RRULE:FREQ=WEEKLY;BYDAY=${dias[num(cfg.jogo_dia, 6)]}`, "SUMMARY:⚽ Futebol MVMF",
+    ...sem.map(x => `EXDATE:${f(new Date(instanteLocal(x.data, 0, cfg.jogo_hora || "08:00", fuso)))}`),
     cfg.jogo_local ? `LOCATION:${txt(cfg.jogo_local)}` : null, "DESCRIPTION:Confirme presença no app do MVMF.",
     "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:Futebol MVMF", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
   return new Response(ics, { headers: { "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="futebol-mvmf.ics"', "cache-control": "no-store" } });
@@ -1453,6 +1498,7 @@ async function adminSalvarJogo(env, adm, data, b) {
          FROM json_each(?2)`
     ).bind(data, JSON.stringify(parts)),
     ...(atual ? acertarLances(env, atual.id) : []),
+    env.DB.prepare("DELETE FROM dias_sem_jogo WHERE data = ?").bind(data),   // publicou times ou resultado: teve jogo
   ]);
   if (status === "finalizado") await abrirVotacaoAuto(env, data);
   if (status === "escalado") {

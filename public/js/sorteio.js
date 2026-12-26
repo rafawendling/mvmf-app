@@ -167,8 +167,9 @@ const SR = (() => {
       const proxima = typeof PR !== "undefined" && PR.dados?.lista?.data;
       if (!E || !E.data || E.data < hojeISO()) E = { data: proxima || proximoSabado(), presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
       await carregar(E.data);
-      // o jogo dessa data já terminou: parte para o próximo
-      if (B.jogoNaData?.status === "finalizado" && proxima && proxima > E.data) {
+      // o jogo dessa data já terminou ou foi marcado como sem jogo: parte para o próximo
+      const semJogo = typeof PR !== "undefined" && (PR.dados?.sem_jogo || []).some(x => x.data === E.data);
+      if ((B.jogoNaData?.status === "finalizado" || semJogo) && proxima && proxima > E.data) {
         E = { data: proxima, presentes: [], goleiros: [], times: null, sel: null, avisos: [] };
         await carregar(E.data);
       }
