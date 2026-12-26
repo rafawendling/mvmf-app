@@ -160,3 +160,36 @@ test("placar ao vivo: duração do tempo, alarme (mais tempo, pausar) e aviso pu
   r = await R({ acao: "iniciar_2t" });
   assert.equal(r.corpo.jogo.aviso, 900); assert.equal(r.corpo.jogo.etapa, "2T");
 });
+
+test("fim do tempo: aviso já vem ligado para quem marca o placar e respeita quem desligou", async () => {
+  const DB = criarD1();
+  const env = { DB, ADMIN_CELULARES: "51 99999-0000", SEGREDO: "t", ASSETS: { fetch: () => new Response("") } };
+  const chamar = async (m, c, d, ck = "") => {
+    const r = await worker.fetch(new Request("http://x" + c, { method: m, headers: { "content-type": "application/json", cookie: ck }, body: d ? JSON.stringify(d) : undefined }), env, { waitUntil() {} });
+    const sc = r.headers.get("set-cookie"); return { status: r.status, corpo: await r.json().catch(() => null), cookie: sc ? sc.split(";")[0] : null };
+  };
+  const id = async n => (await DB.prepare("SELECT id FROM jogadores WHERE nome = ?").bind(n).first()).id;
+  const rafael = await id("Rafael"), yuri = await id("Yuri");
+  await chamar("POST", "/api/auth/celular", { celular: "51999990000" });
+  await chamar("POST", "/api/auth/vincular", { celular: "51999990000", jogador_id: rafael });
+  const adm = (await chamar("POST", "/api/auth/criar-pin", { celular: "51999990000", pin: "1234" })).cookie;
+  await DB.prepare("INSERT INTO acessos (jogador_id, papel, status) VALUES (?, 'jogador', 'aprovado')").bind(yuri).run();
+  await DB.prepare("UPDATE config SET valor = '1' WHERE chave = 'modulo_notificacoes'").run();
+  for (const j of [rafael, yuri]) await DB.prepare("INSERT INTO push_inscricoes (jogador_id, endpoint, p256dh, auth, criado_em) VALUES (?, ?, 'x', 'x', '2030-01-01')").bind(j, "https://push.exemplo/" + j).run();
+  const ligado = async () => (await chamar("GET", "/api/push/prefs", null, adm)).corpo.tipos.find(t => t.k === "fim_tempo").on;
+  assert.equal(await ligado(), true);
+  const data = "2030-03-02", U = "/api/admin/placar/" + data;
+  await chamar("PUT", "/api/admin/jogos/" + data, { status: "escalado", azul: [{ nome: "Rafael" }], verde: [{ nome: "Yuri" }] }, adm);
+  await chamar("POST", U + "/relogio", { acao: "iniciar" }, adm);
+  // guarda quem recebeu o aviso, sem depender do envio
+  await DB.prepare("CREATE TABLE visto (jogador_id INTEGER)").run();
+  await DB.prepare("CREATE TRIGGER t AFTER INSERT ON notif_fila WHEN NEW.mensagem LIKE '%fim_tempo%' AND NEW.tentativas = 0 BEGIN INSERT INTO visto SELECT jogador_id FROM push_inscricoes WHERE id = NEW.inscricao_id; END").run();
+  const passar = async s => { await DB.prepare("UPDATE jogos SET vivo_inicio = ? WHERE data = ?").bind(new Date(Date.now() - s * 1000).toISOString(), data).run();
+    const p = []; await worker.scheduled({}, env, { waitUntil: x => p.push(x) }); await Promise.all(p);
+    return (await DB.prepare("SELECT jogador_id FROM visto").all()).results.map(x => x.jogador_id); };
+  assert.deepEqual(await passar(1210), [rafael], "só quem marca o placar");
+  await chamar("PUT", "/api/push/prefs", { fim_tempo: false }, adm);
+  assert.equal(await ligado(), false);
+  await chamar("POST", U + "/relogio", { acao: "mais_tempo" }, adm);
+  assert.deepEqual(await passar(1600), [rafael], "quem desligou não recebe de novo");
+});

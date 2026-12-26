@@ -596,9 +596,12 @@ export const TIPOS_NOTIF = [
   ["churrasco", "Churrasco pós-jogo", true], ["fim_tempo", "Fim do tempo no placar ao vivo (se o celular estiver bloqueado)", false],
 ];
 const dataCurta = iso => iso.slice(8, 10) + "/" + iso.slice(5, 7);
-const prefAtiva = (prefs, tipo) => { const p = JSON.parse(prefs || "{}"); return tipo in p ? !!p[tipo] : TIPOS_NOTIF.find(t => t[0] === tipo)?.[2] ?? true; };
+/* "fim do tempo" já vem ligado para quem marca o placar; para os outros, segue o padrão da lista */
+const PERM_MARCAR = ["placar_vivo", "lancar_jogos"];
+const prefAtiva = (prefs, tipo, marca) => { const p = JSON.parse(prefs || "{}");
+  return tipo in p ? !!p[tipo] : (tipo === "fim_tempo" && marca) || (TIPOS_NOTIF.find(t => t[0] === tipo)?.[2] ?? true); };
 /** Põe a mensagem na fila para os aparelhos de quem quer receber esse tipo (ids = null → todos com acesso). */
-async function notificar(env, ids, tipo, msg, chave) {
+async function notificar(env, ids, tipo, msg, chave, marcam) {
   const ligado = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'modulo_notificacoes'").first();
   if (Number(ligado?.valor ?? 0) !== 1) return 0;
   if (chave) {
@@ -611,7 +614,7 @@ async function notificar(env, ids, tipo, msg, chave) {
        LEFT JOIN notif_prefs p ON p.jogador_id = i.jogador_id
       WHERE ?1 IS NULL OR i.jogador_id IN (SELECT value FROM json_each(?1))`
   ).bind(ids ? JSON.stringify(ids) : null).all();
-  const insc = alvos.results.filter(x => prefAtiva(x.prefs, tipo)).map(x => x.id);
+  const insc = alvos.results.filter(x => prefAtiva(x.prefs, tipo, marcam?.has(x.jogador_id))).map(x => x.id);
   if (!insc.length) return 0;
   await env.DB.prepare("INSERT INTO notif_fila (inscricao_id, mensagem, criado_em) SELECT value, ?1, ?2 FROM json_each(?3)")
     .bind(JSON.stringify({ ...msg, tipo }), agora(), JSON.stringify(insc)).run();
@@ -730,11 +733,15 @@ async function tarefasAgendadas(env) {
 async function avisarFimDoTempo(env, cfg) {
   const jogos = await env.DB.prepare(`SELECT id, vivo_inicio, vivo_acumulado, vivo_etapa, vivo_tempo_min, vivo_aviso FROM jogos
     WHERE status = 'escalado' AND vivo_inicio IS NOT NULL AND COALESCE(vivo_etapa, '1T') IN ('1T', '2T') AND COALESCE(vivo_aviso, 0) >= 0`).all();
-  for (const g of jogos.results) {
+  const fim = jogos.results.filter(g => segundosJogo(g) >= avisoJogo(g, cfg.placar_tempo_min));
+  if (!fim.length) return;
+  const ac = await env.DB.prepare(`SELECT a.jogador_id, a.papel, p.sistema, p.permissoes FROM acessos a
+    LEFT JOIN perfis p ON p.id = COALESCE(a.perfil_id, (SELECT id FROM perfis WHERE sistema = 'jogador')) WHERE a.status = 'aprovado'`).all();
+  const marcam = new Set(ac.results.filter(x => x.papel === "admin" || x.sistema === "admin" || lerPerms(x.permissoes).some(k => PERM_MARCAR.includes(k))).map(x => x.jogador_id));
+  for (const g of fim) {
     const aviso = avisoJogo(g, cfg.placar_tempo_min), et = g.vivo_etapa === "2T" ? "2º" : "1º";
-    if (segundosJogo(g) < aviso) continue;
     await notificar(env, null, "fim_tempo", { titulo: `⏰ Fim do ${et} tempo`, corpo: `Passou de ${Math.floor(aviso / 60)} min. O relógio continua correndo até alguém pausar.`, url: "/#placar" },
-      `fim-tempo:${g.id}:${g.vivo_etapa || "1T"}:${aviso}`);
+      `fim-tempo:${g.id}:${g.vivo_etapa || "1T"}:${aviso}`, marcam);
   }
 }
 /* avisa quem saiu da fila e entrou na lista por causa desta mudança */
@@ -769,7 +776,7 @@ async function pushPrefs(env, u) {
   ]);
   const prefs = p.results[0]?.prefs;
   return json({ modulo: Number(cfg.results[0]?.valor ?? 0) === 1, aparelhos: n.results.map(x => x.aparelho),
-    tipos: TIPOS_NOTIF.map(([k, t]) => ({ k, t, on: prefAtiva(prefs, k) })) });
+    tipos: TIPOS_NOTIF.map(([k, t]) => ({ k, t, on: prefAtiva(prefs, k, pode(u, ...PERM_MARCAR)) })) });
 }
 async function pushSalvarPrefs(env, u, b) {
   const p = Object.fromEntries(TIPOS_NOTIF.filter(([k]) => k in (b || {})).map(([k]) => [k, !!b[k]]));

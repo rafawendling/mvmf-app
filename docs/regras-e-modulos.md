@@ -140,7 +140,9 @@ Duração de cada tempo: `config.placar_tempo_min` (padrão 20), trocável no jo
 Alarme: `jogos.vivo_aviso` = segundo do tempo em que toca (nulo = duração; -1 = desligado). Ao chegar, toca e pisca em todos com o placar
 aberto e o relógio segue. Admin: "Pausar" (pausar depois do fim põe -1) ou "+5 min" (ação `mais_tempo`); quem só acompanha tem "Silenciar"
 (só no próprio celular). Iniciar 2º tempo e zerar voltam o alarme para a duração; "voltar" de etapa desliga. Reserva: o cron manda push
-`fim_tempo` (padrão desligado nas preferências) uma vez por tempo/aviso (`notif_enviadas`). Som via Web Audio, liberado após um toque na tela.
+`fim_tempo` uma vez por tempo/aviso (`notif_enviadas`); vem ligado para quem marca o placar (`PERM_MARCAR`) e desligado para os outros.
+Som via Web Audio: o iPhone só libera em `touchend`/`click` (nunca `pointerdown`) e o interrompe ao bloquear a tela, então todo toque e a
+volta ao app religam (`plAudio`). Durante o bip, `navigator.audioSession` = "playback" (toca no silencioso, iOS 17+). Botão "Testar som" antes do 1º tempo.
 Tela acesa (Wake Lock) em todos com o placar aberto enquanto o jogo está em andamento (até o FIM).
 Lances: tocar no jogador sempre abre o painel (Gol / Gol contra / Cancelar, mais assistência e defesa se ligadas). Depois de qualquer
 lance ou substituição aparece a barra "Desfazer" por 5 s no topo.

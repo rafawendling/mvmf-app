@@ -1,5 +1,5 @@
 /* Placar ao vivo: quem organiza marca gols (e, se ligado, assistências e defesas difíceis) na hora; os outros acompanham */
-const PLV = { d: null, data: null, base: 0, rel: null, poll: null, sheet: null, audio: null, silencio: null, tela: null, telaErro: 0, desf: null, desfUrl: null };
+const PLV = { d: null, data: null, base: 0, rel: null, poll: null, sheet: null, audio: null, silencio: null, tela: null, telaErro: 0, desf: null, desfUrl: null, som: "", somFim: null, somMsg: null };
 const placarLigado = () => Number(DADOS?.config?.modulo_placar ?? 1) === 1;
 const podeMarcar = () => temPerm("placar_vivo", "lancar_jogos");
 /* jogo com times publicados (o mais recente) */
@@ -191,7 +191,8 @@ function plControles(J, et) {
   if (J.rodando) return `<div class="pl-ctrl"><button class="btn pl-pausa" onclick="plRelogio('pausar')">⏸ Pausar</button>${mais}</div>`;
   if (!J.segundos && et === "1T") {
     const ops = [...new Set([5, 10, 15, 20, 25, 30, 35, 40, 45, J.tempo_min])].sort((a, b) => a - b);
-    return `<label class="pl-dur">Cada tempo <select onchange="plDuracao(this.value)">${ops.map(m => `<option value="${m}" ${m === J.tempo_min ? "selected" : ""}>${m} min</option>`).join("")}</select></label>
+    return `<div class="pl-dur"><label>Cada tempo <select onchange="plDuracao(this.value)">${ops.map(m => `<option value="${m}" ${m === J.tempo_min ? "selected" : ""}>${m} min</option>`).join("")}</select></label><button class="btn sec peq" onclick="plTestarSom()">🔔 Testar som</button></div>
+      <p class="note" id="pl-som">${PLV.som}</p>
       <div class="pl-ctrl"><button class="btn ok" onclick="plRelogio('iniciar')">▶ Iniciar 1º tempo</button>${mais}</div>`;
   }
   return `<div class="pl-ctrl"><button class="btn ok" onclick="plRelogio('iniciar')">▶ ${J.segundos ? "Continuar" : "Iniciar"}</button>${mais}</div>
@@ -232,20 +233,43 @@ function plTique() {
   if (soando) plBip();
   plTelaAcesa(!!J && J.ativo && J.status === "escalado" && J.etapa !== "FIM");
 }
-/* som: o navegador só libera depois de um toque na tela */
+/* som: o iPhone só libera quando o dedo solta (touchend/click; pointerdown não vale) e o cala ao bloquear a tela ou
+   trocar de app (estado "interrupted"), por isso todo toque e a volta ao app tentam religar */
 function plAudio() {
   if (!$("#t-placar")?.classList.contains("on")) return;
-  try { PLV.audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (PLV.audio.state === "suspended") PLV.audio.resume(); } catch (e) {}
+  try {
+    if (!PLV.audio || PLV.audio.state === "closed") PLV.audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (PLV.audio.state !== "running") PLV.audio.resume().catch(() => {});
+  } catch (e) {}
 }
-document.addEventListener("pointerdown", plAudio, { passive: true });
+["touchend", "click"].forEach(e => document.addEventListener(e, plAudio, { passive: true }));
+document.addEventListener("visibilitychange", () => { if (PLV.audio && document.visibilityState === "visible") plAudio(); });
+/* no iPhone (iOS 17+), "playback" toca mesmo no silencioso; só durante o alarme, para não parar a música de ninguém */
+function plSomAlto(sim) {
+  try { const t = sim ? "playback" : "auto"; if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) {}
+}
 function plBip() {
   const a = PLV.audio;
-  if (a && a.state === "running") [0, 0.35].forEach(d => {
-    const o = a.createOscillator(), g = a.createGain();
-    o.type = "square"; o.frequency.value = 880; g.gain.value = 0.2;
-    o.connect(g).connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.2);
-  });
+  if (a && a.state === "running") {
+    plSomAlto(true);
+    clearTimeout(PLV.somFim); PLV.somFim = setTimeout(() => plSomAlto(false), 2500);
+    [0, 0.35].forEach(d => {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = "square"; o.frequency.value = 880; g.gain.value = 0.2;
+      o.connect(g).connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + 0.2);
+    });
+  }
   if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+}
+/* botão "Testar som": toca o mesmo alarme três vezes e diz se o celular liberou */
+async function plTestarSom() {
+  plAudio();
+  for (let i = 0; i < 10 && PLV.audio?.state !== "running"; i++) await new Promise(r => setTimeout(r, 100));
+  const ok = PLV.audio?.state === "running";
+  PLV.som = ok ? "🔔 Tocando. Se não ouviu, aumente o volume e tire o celular do silencioso." : "🔇 O celular não liberou o som. Toque em Testar som de novo.";
+  const m = $("#pl-som"); if (m) m.textContent = PLV.som;
+  if (ok) [0, 1000, 2000].forEach(t => setTimeout(plBip, t));
+  clearTimeout(PLV.somMsg); PLV.somMsg = setTimeout(() => { PLV.som = ""; const x = $("#pl-som"); if (x) x.textContent = ""; }, 8000);
 }
 /* mantém a tela acesa durante o jogo (o navegador solta sozinho ao sair do app; pede de novo ao voltar) */
 async function plTelaAcesa(quer) {

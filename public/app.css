@@ -802,6 +802,7 @@ label.btn{display:inline-block;cursor:pointer}
 .pl-pausa{background:var(--navy);color:#fff}
 .pl-mais{border:0;border-radius:12px;background:#eef1f6;color:var(--ink);font:inherit;font-size:22px;font-weight:900;width:56px;cursor:pointer}
 .pl-dur{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-weight:700;font-size:14px}
+#pl-som:empty{display:none}
 .pl-dur select{font:inherit;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#fff}
 .pl-op-m{width:100%;margin-top:8px;text-align:left}
 .pl-alarme{margin-top:10px;border-radius:14px;padding:12px 14px;background:#fff3e6;border:2px solid #f08a24;color:#7a3d00}
