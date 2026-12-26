@@ -83,6 +83,7 @@ Próximo jogo = `dataDoProximoJogo` (index.js): o sábado cujo jogo ainda não t
 Dias sem jogo (`dias_sem_jogo`, rotas `/api/admin/sem-jogo/:data`, permissão `presenca_gerenciar`): `dataDoProximoJogo` pula essas datas (lista,
 lembretes, previsão, agenda com EXDATE e sorteio vão para o jogo seguinte). Só no dia da semana do jogo, de hoje em diante; não vale para jogo
 finalizado ou com placar iniciado; times já publicados pedem confirmação e somem dos dados públicos. Aviso a todos é opcional e vem desligado.
+O botão "Lista do próximo jogo" da tela inicial sempre abre a tela da lista (abrir a lista é lá dentro).
 As confirmações ficam guardadas para o "Desfazer"; publicar times ou lançar resultado no dia tira a marca. Os jogadores veem `faixaSemJogo`.
 Tela inicial: bloco "Você vai?" acima de tudo (`#topo-pres`, `topoPresenca`, só na tela inicial) vira faixa depois de responder.
 A tela do jogador é simples (sem horários, "não vão" e "faltam responder" — o servidor só manda isso para `presenca_gerenciar`).

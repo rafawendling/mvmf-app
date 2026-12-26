@@ -145,7 +145,7 @@ async function prConfirmar(vai, noGol) {
 const podeOrganizar = () => presencaLigada() && !!PR.dados.gerenciar;
 function resumoLista() {
   const d = PR.dados, L = d.lista;
-  if (L.situacao === "nao_aberta") return `${diaJogoTxt(L.data).split(",")[0].slice(0, 3)} ${dm(L.data)} · ${L.abre_em ? "abre " + quandoTxt(L.abre_em) : "ainda fechada"} · toque para abrir agora`;
+  if (L.situacao === "nao_aberta") return `${diaJogoTxt(L.data).split(",")[0].slice(0, 3)} ${dm(L.data)} · ${L.abre_em ? "abre " + quandoTxt(L.abre_em) : "ainda fechada"}`;
   return `${dm(L.data)} · ${d.linha.length}/${L.vagas_linha} na linha · ${d.goleiros.length}/${L.vagas_gol} goleiros${d.faltam ? ` · ${d.faltam} sem resposta` : ""}`;
 }
 async function renderListaOrg(msg = "") {

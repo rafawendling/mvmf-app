@@ -147,7 +147,7 @@ function renderInicio() {
   const bp = botaoPlacar();
   // organização
   const org = [];
-  if (podeOrganizar()) org.push(bt("📋", "Lista do próximo jogo", resumoLista(), PR.dados.lista.situacao === "nao_aberta" ? "prAbrirAgora()" : "abrirAba('lista')", "org largo"));
+  if (podeOrganizar()) org.push(bt("📋", "Lista do próximo jogo", resumoLista(), "abrirAba('lista')", "org largo"));
   if (abasAdmin().some(a => a[0] === "sorteio")) org.push(bt("🎲", "Sorteio", podeOrganizar() ? "Leva a lista junto" : "Sortear e publicar os times", "abrirAba('admin','sorteio')"));
   if (churrascoLigado() && temPerm("churrasco")) org.push(bt("🍖", "Churrasco", CH.d?.churrasco ? `${dm(CH.d.churrasco.data)} · ${CH.d.calc.n} vão` : "Marcar o churrasco pós-jogo", "abrirAba('churrasco')"));
   if (bp && podeMarcar()) org.push(bt("⏱️", "Placar ao vivo", DADOS?.ao_vivo ? "Jogo em andamento" : bp.s, "abrirAba('placar')", DADOS?.ao_vivo ? "vivo" : ""));
