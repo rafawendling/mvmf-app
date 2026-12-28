@@ -772,23 +772,25 @@ async function admSalvarConfig() {
   } catch (e) { $("#cfg-msg").innerHTML = `<span class="msg err">${esc(e.message)}</span>`; }
 }
 
-async function admLog(c) {
-  const { log } = await API("GET", "/api/admin/log");
+// Texto de um evento do Registro.
+function textoRegistro(ev) {
   const nomes = { pin_criado: "criou o PIN", entrou: "entrou", pin_errado: "errou o PIN", aprovar: "foi aprovado", bloquear: "foi bloqueado",
     desbloquear: "foi desbloqueado", resetar: "teve o PIN resetado", "tornar-admin": "virou administrador", "tornar-jogador": "deixou de ser administrador" };
-  const dt = d => d.split("-").reverse().join("/");
-  const texto = ev => {
-    if (nomes[ev]) return nomes[ev];
-    const [a, b, c1, d1] = ev.split(":");
-    if (a === "perfil") return "mudou de perfil";
-    if (a === "jogo") return b === "excluiu" ? `excluiu o jogo de ${dt(c1)}` : `${b === "lancou" ? "lançou" : "alterou"} ${c1 === "escalado" ? "a escalação" : "o resultado"} de ${dt(d1)}`;
-    if (a === "placar") return `encerrou o jogo de ${dt(c1)} pelo placar`;
-    if (a === "churrasco") return b === "marcou" ? `marcou o churrasco de ${dt(c1)}` : `fechou a conta do churrasco de ${dt(c1)}`;
-    return { "aviso": "enviou um aviso ao grupo", "lembrete-lista": "lembrou quem não respondeu a lista", "sem-jogo": b === "desfez" ? `voltou a ter jogo em ${dt(c1)}` : `marcou que não tem jogo em ${dt(c1)}`, "fin": { pix: "mudou o Pix", inicio: "salvou a situação inicial do financeiro", cancelou: "cancelou um lançamento" }[b],
-      "foto-jogo": "enviou a foto de um jogo", "foto-jogo-excluida": "removeu a foto de um jogo" }[a] || esc(ev);
-  };
+  const dt = d => String(d || "").split("-").reverse().join("/");
+  if (nomes[ev]) return nomes[ev];
+  const [a, b, c1, d1] = ev.split(":");
+  if (a === "perfil") return "mudou de perfil";
+  if (a === "jogo") return b === "excluiu" ? `excluiu o jogo de ${dt(c1)}` : `${b === "lancou" ? "lançou" : "alterou"} ${c1 === "escalado" ? "a escalação" : "o resultado"} de ${dt(d1)}`;
+  if (a === "placar") return `encerrou o jogo de ${dt(c1)} pelo placar`;
+  if (a === "churrasco") return b === "marcou" ? `marcou o churrasco de ${dt(c1)}` : `fechou a conta do churrasco de ${dt(c1)}`;
+  if (a === "sem-jogo") return b === "desfez" ? `voltou a ter jogo em ${dt(c1)}` : `marcou que não tem jogo em ${dt(c1)}`;
+  return { "aviso": "enviou um aviso ao grupo", "lembrete-lista": "lembrou quem não respondeu a lista", "fin": { pix: "mudou o Pix", inicio: "salvou a situação inicial do financeiro", cancelou: "cancelou um lançamento" }[b],
+    "foto-jogo": "enviou a foto de um jogo", "foto-jogo-excluida": "removeu a foto de um jogo" }[a] || esc(ev);
+}
+async function admLog(c) {
+  const { log } = await API("GET", "/api/admin/log");
   c.innerHTML = `<div class="card"><div class="tbl"><table class="lista-adm"><thead><tr><th>Quando</th><th>Jogador</th><th>Evento</th></tr></thead><tbody>
-    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td class="log-ev">${texto(l.evento)}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
+    ${log.map(l => `<tr><td>${dataHora(l.quando)}</td><td>${esc(l.nome || "—")}</td><td class="log-ev">${textoRegistro(l.evento)}</td></tr>`).join("") || `<tr><td colspan="3" class="note">Nada registrado ainda.</td></tr>`}
     </tbody></table></div></div>`;
 }
 
